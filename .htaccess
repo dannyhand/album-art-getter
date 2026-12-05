@@ -1,0 +1,6 @@
+# Make browsers check for updated files instead of using a stale cached copy
+<IfModule mod_headers.c>
+    <FilesMatch "\.(html|js|css)$">
+        Header set Cache-Control "no-cache"
+    </FilesMatch>
+</IfModule>

@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121418">
+<title>Album Art Getter</title>
+<link rel="stylesheet" href="style.css?v=5">
+</head>
+<body>
+<header>
+  <h1>Album Art Getter</h1>
+  <form id="searchForm" autocomplete="off">
+    <div class="tabs" role="tablist">
+      <button type="button" class="tab active" data-mode="album">Album</button>
+      <button type="button" class="tab" data-mode="song">Song</button>
+      <button type="button" class="tab" data-mode="artist">Artist</button>
+    </div>
+    <div class="fields">
+      <input id="q" type="search" placeholder="Album title" enterkeyhint="search">
+      <input id="artist" type="search" placeholder="Artist (optional)" enterkeyhint="search">
+      <button id="go" type="submit">Search</button>
+    </div>
+    <div class="options">
+      <div class="sources" id="sources">
+        <label><input type="checkbox" value="apple" checked><span>Apple Music</span></label>
+        <label><input type="checkbox" value="ytmusic" checked><span>YouTube Music</span></label>
+        <!-- Spotify disabled: its API needs the app owner to have Premium (since 2026). Uncomment to re-enable.
+        <label><input type="checkbox" value="spotify" checked><span>Spotify</span></label>
+        -->
+        <label><input type="checkbox" value="deezer" checked><span>Deezer</span></label>
+        <label><input type="checkbox" value="amazon"><span>Amazon <small>(beta)</small></span></label>
+      </div>
+      <div class="filters">
+        <label>Min size
+          <select id="minSize">
+            <option value="0">Any</option>
+            <option value="600" selected>600px</option>
+            <option value="1000">1000px</option>
+            <option value="1400">1400px</option>
+          </select>
+        </label>
+        <label>Sort
+          <select id="sort">
+            <option value="source">By source</option>
+            <option value="size">Largest first</option>
+          </select>
+        </label>
+      </div>
+    </div>
+  </form>
+  <div id="status"></div>
+</header>
+
+<main id="grid"></main>
+
+<footer>
+  <a href="https://dannyhand.us/">dannyhand.us</a>
+  <span>·</span>
+  <a href="https://github.com/dannyhand/album-art-getter" target="_blank" rel="noopener">Source on GitHub</a>
+</footer>
+
+<div id="viewer" class="viewer" hidden>
+  <div class="viewer-inner">
+    <button class="close" id="vClose" aria-label="Close">×</button>
+    <img id="vImg" alt="">
+    <div class="vinfo">
+      <div id="vTitle" class="vtitle"></div>
+      <div id="vMeta" class="vmeta"></div>
+      <div class="vbtns">
+        <a id="vDownload" class="btn primary">Download</a>
+        <a id="vOpen" class="btn" target="_blank" rel="noopener">Open image</a>
+        <a id="vLink" class="btn" target="_blank" rel="noopener">View on service</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="logBox" class="viewer" hidden>
+  <div class="logpanel">
+    <div class="logbar">
+      <b>Debug log</b>
+      <span>
+        <button type="button" id="logCopy" class="btn primary">Copy</button>
+        <button type="button" id="logClose" class="btn">Close</button>
+      </span>
+    </div>
+    <textarea id="logText" readonly spellcheck="false"></textarea>
+  </div>
+</div>
+
+<script src="app.js?v=5"></script>
+</body>
+</html>
