@@ -1,0 +1,7 @@
+# Never serve the config file or the sample directly
+<FilesMatch "^config(\.sample)?\.php$">
+    Require all denied
+</FilesMatch>
+<Files "hosts.php">
+    Require all denied
+</Files>
