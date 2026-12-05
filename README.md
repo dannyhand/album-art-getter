@@ -5,6 +5,8 @@ which you can then save.
 
 Try it out at [dannyhand.us/albumart](https://dannyhand.us/albumart)
 
+Needs to be run in a browser, served from a server. (Tested with apache2)
+
 ## Sources
 
 | Source | How | Max size | Key needed |
