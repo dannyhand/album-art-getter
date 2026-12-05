@@ -1,6 +1,6 @@
 # Album Art Getter
 
-A web take on [Album Art Downloader](https://sourceforge.net/projects/album-art/): search for an
+Search for an
 album, song, or artist and get large cover art from several services at once, then save it.
 
 ## Sources
@@ -26,10 +26,9 @@ Modes:
 ```bash
 sudo apt install php libapache2-mod-php php-curl php-mbstring
 sudo systemctl restart apache2
-sudo cp -r albumart /var/www/html/albumart
 ```
 
-Then open `https://yourdomain/albumart/`.
+Then copy the files from this repo to a directory on your server.
 
 ### Spotify (optional)
 1. Create an app at https://developer.spotify.com/dashboard (pick *Web API*).
