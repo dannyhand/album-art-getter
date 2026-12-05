@@ -1,7 +1,9 @@
 # Album Art Getter
 
-Search for an
-album, song, or artist and get large cover art from several services at once, then save it.
+Search for an album, song, or artist and get large cover art from several services at once, 
+which you can then save.
+
+Try it out at [dannyhand.us/albumart](https://dannyhand.us/albumart)
 
 ## Sources
 
