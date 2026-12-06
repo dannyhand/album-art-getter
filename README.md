@@ -27,6 +27,8 @@ Modes:
 
 ## Install (Apache + PHP)
 
+Download the latest zip from [Releases](https://github.com/dannyhand/album-art-getter/releases)
+
 ```bash
 sudo apt install php libapache2-mod-php php-curl php-mbstring
 sudo systemctl restart apache2
