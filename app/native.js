@@ -302,6 +302,20 @@
     return imageSize(b64ToBytes(res.data, 131072));
   }
 
+  // Same rule as api/download.php: keep letters, symbols and emoji; "/" and "\" become "-",
+  // ":" becomes " - "; drop characters that aren't allowed in filenames; no leading dots.
+  function safeName(name) {
+    let s = String(name || '')
+      .replace(/[\u0000-\u001f\u007f]/g, '')
+      .replace(/\s*:\s*/g, ' - ')
+      .replace(/[\/\\]/g, '-')
+      .replace(/["*<>?|]/g, '')
+      .replace(/\s+/g, ' ')
+      .replace(/^[\s.]+|[\s.]+$/g, '');
+    s = Array.from(s).slice(0, 120).join('').trim();
+    return /[\p{L}\p{N}]/u.test(s) ? s : 'cover';   // nothing but symbols -> "cover"
+  }
+
   /* ---------------- public API used by app.js ---------------- */
   window.AAG_NATIVE = {
     async search(source, mode, q, artist) {
@@ -350,7 +364,7 @@
       if (res.status >= 400) throw new Error('HTTP ' + res.status);
       const head = b64ToBytes(res.data.slice(0, 64), 16);
       const ext = head[0] === 0x89 ? 'png' : (head[8] === 0x57 && head[9] === 0x45) ? 'webp' : 'jpg';
-      const safe = (name.replace(/[^\p{L}\p{N} ._-]+/gu, '').trim() || 'cover').slice(0, 120);
+      const safe = safeName(name);
       try {
         const perm = await FS.checkPermissions();
         if (perm.publicStorage !== 'granted') await FS.requestPermissions();

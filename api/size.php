@@ -7,6 +7,7 @@
  * POST api/size.php   body: {"urls": ["https://...", ...]}  (max 40)
  * Returns {"sizes": {"<url>": [w, h] or null}, "log": [...]}
  */
+ini_set('display_errors', '0');   // a PHP warning must never break the JSON
 require __DIR__ . '/hosts.php';
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -60,7 +61,7 @@ foreach ($handles as $i => $ch) {
 curl_multi_close($mh);
 array_unshift($log, sprintf('size probe: %d/%d measured in %dms', $ok, count($urls), (microtime(true) - $t0) * 1000));
 
-echo json_encode(['sizes' => $sizes, 'log' => $log], JSON_UNESCAPED_SLASHES);
+echo json_encode(['sizes' => (object)$sizes, 'log' => $log], JSON_UNESCAPED_SLASHES);
 
 /* Width/height from the start of a JPEG, PNG, or WebP file. */
 function imageSize($b) {
