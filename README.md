@@ -30,7 +30,7 @@ Modes:
 ## Download for Android and Desktop
 Download the latest installer/portable for your OS from [Releases](https://github.com/dannyhand/album-art-getter/releases)
 
-Optional for Android: [Add to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22us.dannyhand.ipabackup%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fdannyhand%2Fipa-backup%22%2C%22author%22%3A%22dannyhand%22%2C%22name%22%3A%22IPA%20Backup%22%7D)
+Optional for Android: [Add to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22us.dannyhand.albumartgetter%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fdannyhand%2Falbum-art-getter%22%2C%22author%22%3A%22dannyhand%22%2C%22name%22%3A%22Album%20Art%20Getter%22%7D)
 
 ## Install on your server (Apache + PHP)
 1. Download the latest -server zip from [Releases](https://github.com/dannyhand/album-art-getter/releases), 
