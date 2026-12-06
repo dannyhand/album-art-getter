@@ -4,7 +4,10 @@
 # native HTTP and Filesystem plugins.
 name: Build Android APK
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [android-app]   # test builds; remove once merged to main
 
 jobs:
   build:
