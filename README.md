@@ -27,8 +27,11 @@ Modes:
 - **Song**: song title plus optional artist. Returns the album cover for that song.
 - **Artist**: lists that artist's albums.
 
-## Install (Apache + PHP)
-1. Download the latest zip from [Releases](https://github.com/dannyhand/album-art-getter/releases), 
+## Download for Android and Desktop
+Download the latest installer/portable for your OS from [Releases](https://github.com/dannyhand/album-art-getter/releases)
+
+## Install on your server (Apache + PHP)
+1. Download the latest -server zip from [Releases](https://github.com/dannyhand/album-art-getter/releases), 
 2. Copy the unzipped files to a directory on your server. 
    - On my apache2 Lightsail instance, the directory is */var/www/html/albumart/* so yours may be similar.
 3. Next, in your Linux terminal:
