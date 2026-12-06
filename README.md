@@ -31,7 +31,6 @@ Modes:
 1. Download the latest zip from [Releases](https://github.com/dannyhand/album-art-getter/releases), 
 2. Copy the unzipped files to a directory on your server. 
    - On my apache2 Lightsail instance, the directory is */var/www/html/albumart/* so yours may be similar.
-
 3. Next, in your Linux terminal:
 ```bash
 sudo apt install php libapache2-mod-php php-curl php-mbstring
