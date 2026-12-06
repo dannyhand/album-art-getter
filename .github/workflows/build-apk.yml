@@ -1,16 +1,22 @@
-# .github/workflows/build-apk.yml  (Capacitor: web files bundled inside the APK)
-# Builds the Album Art Getter Android app. The app has no server: app/native.js
-# does the searching, size checks and saving on the phone with Capacitor's
-# native HTTP and Filesystem plugins.
-name: Build Android APK
+# .github/workflows/build-apk.yml
+# Builds both versions of Album Art Getter:
+#   android - the Android app (Capacitor, web files bundled in the APK). It has
+#             no server: app/native.js does the work on the phone.
+#   server  - a zip of the website (with the PHP back end) to unzip on a server.
+# Pushing a tag like v1.0.2 builds both and attaches them to a GitHub Release.
+# The tag must match versionName in version.json.
+name: Build Android APK and server zip
 
 on:
   workflow_dispatch:
   push:
-    branches: [android-app]   # test builds; remove once merged to main
+    tags: ['v*']
+
+permissions:
+  contents: write   # needed to create the release
 
 jobs:
-  build:
+  android:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -36,6 +42,14 @@ jobs:
         run: |
           echo "VERSION=$(jq -r .versionName version.json)" >> "$GITHUB_ENV"
           echo "CODE=$(jq -r .versionCode version.json)" >> "$GITHUB_ENV"
+
+      - name: Check tag matches version.json
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          if [ "${GITHUB_REF_NAME}" != "v$VERSION" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} doesn't match version.json (v$VERSION). Update version.json or the tag."
+            exit 1
+          fi
 
       # Copy the web app into cap-build/www. api/ (the PHP back end for the
       # website) is left out: the app doesn't use a server.
@@ -190,4 +204,59 @@ jobs:
         with:
           name: ${{ matrix.app }}-v${{ env.VERSION }}-android
           path: out/
-          
+
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        run: echo "VERSION=$(jq -r .versionName version.json)" >> "$GITHUB_ENV"
+
+      - name: Check tag matches version.json
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          if [ "${GITHUB_REF_NAME}" != "v$VERSION" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} doesn't match version.json (v$VERSION). Update version.json or the tag."
+            exit 1
+          fi
+
+      # Website files only, inside an albumart/ folder, so on the server:
+      #   cd /var/www/html && sudo unzip -o album-art-getter-vX.Y.Z-server.zip
+      # api/config.php (Spotify keys) is never in the repo, so an existing one
+      # on the server is left alone.
+      - name: Make server zip
+        run: |
+          mkdir -p stage/albumart out
+          cp -r index.html app.js style.css .htaccess api LICENSE README.md stage/albumart/
+          rm -f stage/albumart/api/config.php
+          # Header label shows the version from version.json
+          sed -i -E "s#(id=\"appVersion\">)[^<]*#\1v$VERSION#" stage/albumart/index.html
+          grep -n 'appVersion' stage/albumart/index.html
+          (cd stage && zip -r -X "../out/album-art-getter-v$VERSION-server.zip" albumart)
+          unzip -l "out/album-art-getter-v$VERSION-server.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: album-art-getter-v${{ env.VERSION }}-server
+          path: out/
+
+  # Tag builds only: put the APK, AAB and server zip on a GitHub Release.
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [android, server]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l files
+          gh release create "$GITHUB_REF_NAME" files/* \
+            --repo "$GITHUB_REPOSITORY" --title "Album Art Getter $GITHUB_REF_NAME" --generate-notes \
+          || gh release upload "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --clobber
