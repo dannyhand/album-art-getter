@@ -7,7 +7,8 @@
 //
 //   http_request - like Capacitor's native HTTP: fetches any URL without
 //                  browser CORS rules, so the search APIs can be called directly
-//   save_image   - downloads a cover into Pictures/Album Art
+//   save_image   - downloads a cover into the save folder (Pictures/Album Art
+//                  unless another one was chosen; see choose_save_dir)
 //   open_url     - opens links in the normal web browser
 //
 // desktop/shim.js connects app/native.js to these commands.
@@ -22,6 +23,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 use tauri::{Manager, State};
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 const USER_AGENT: &str = concat!("AlbumArtGetter/", env!("CARGO_PKG_VERSION"), " (desktop)");
@@ -157,7 +159,8 @@ fn clean_name(name: &str) -> String {
     if reserved { format!("{s} cover") } else { s }
 }
 
-fn save_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+/// Default save folder: Pictures/Album Art (or Downloads / home if there's no Pictures).
+fn default_save_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let p = app.path();
     let base = p
         .picture_dir()
@@ -167,7 +170,81 @@ fn save_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(base.join("Album Art"))
 }
 
-/// Downloads a cover and saves it as "Pictures/Album Art/<name>.<ext>".
+/// The save folder picked with "Change" is kept in settings.json in the
+/// app's config folder, so it's remembered between launches.
+fn settings_file(app: &tauri::AppHandle) -> Option<PathBuf> {
+    app.path().app_config_dir().ok().map(|d| d.join("settings.json"))
+}
+
+fn chosen_save_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(settings_file(app)?).ok()?;
+    let v: Value = serde_json::from_str(&text).ok()?;
+    let dir = v.get("saveDir")?.as_str()?.trim();
+    (!dir.is_empty()).then(|| PathBuf::from(dir))
+}
+
+fn store_save_dir(app: &tauri::AppHandle, dir: Option<&std::path::Path>) -> Result<(), String> {
+    let file = settings_file(app).ok_or("No settings folder")?;
+    if let Some(parent) = file.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let v = serde_json::json!({ "saveDir": dir.map(|d| d.display().to_string()) });
+    std::fs::write(&file, serde_json::to_vec_pretty(&v).unwrap()).map_err(|e| e.to_string())
+}
+
+fn save_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    match chosen_save_dir(app) {
+        Some(dir) => Ok(dir),
+        None => default_save_dir(app),
+    }
+}
+
+#[derive(Serialize)]
+struct SaveDirInfo {
+    path: String,
+    is_default: bool,
+}
+
+fn save_dir_info(app: &tauri::AppHandle) -> Result<SaveDirInfo, String> {
+    Ok(SaveDirInfo {
+        path: save_dir(app)?.display().to_string(),
+        is_default: chosen_save_dir(app).is_none(),
+    })
+}
+
+/// Where covers are saved now.
+#[tauri::command]
+fn get_save_dir(app: tauri::AppHandle) -> Result<SaveDirInfo, String> {
+    save_dir_info(&app)
+}
+
+/// Opens a folder picker and saves the choice. Cancel leaves it unchanged.
+#[tauri::command]
+async fn choose_save_dir(app: tauri::AppHandle) -> Result<SaveDirInfo, String> {
+    let mut picker = app.dialog().file().set_title("Choose where to save album art");
+    if let Ok(cur) = save_dir(&app) {
+        // Start in the current folder, or its parent if it doesn't exist yet
+        let start = if cur.is_dir() { Some(cur) } else { cur.parent().map(|p| p.to_path_buf()) };
+        if let Some(start) = start.filter(|d| d.is_dir()) {
+            picker = picker.set_directory(start);
+        }
+    }
+    if let Some(picked) = picker.blocking_pick_folder() {
+        let dir = picked.into_path().map_err(|e| e.to_string())?;
+        store_save_dir(&app, Some(&dir))?;
+    }
+    save_dir_info(&app)
+}
+
+/// Goes back to Pictures/Album Art.
+#[tauri::command]
+fn reset_save_dir(app: tauri::AppHandle) -> Result<SaveDirInfo, String> {
+    store_save_dir(&app, None)?;
+    save_dir_info(&app)
+}
+
+/// Downloads a cover and saves it as "<save folder>/<name>.<ext>"
+/// (Pictures/Album Art unless another folder was chosen).
 /// Never overwrites: adds (1), (2), ... like the Android app.
 #[tauri::command]
 async fn save_image(
@@ -217,7 +294,7 @@ fn open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// Opens the Pictures/Album Art folder.
+/// Opens the save folder.
 #[tauri::command]
 fn open_save_folder(app: tauri::AppHandle) -> Result<(), String> {
     let dir = save_dir(&app)?;
@@ -236,8 +313,17 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(client)
-        .invoke_handler(tauri::generate_handler![http_request, save_image, open_url, open_save_folder])
+        .invoke_handler(tauri::generate_handler![
+            http_request,
+            save_image,
+            open_url,
+            open_save_folder,
+            get_save_dir,
+            choose_save_dir,
+            reset_save_dir
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Album Art Getter");
 }

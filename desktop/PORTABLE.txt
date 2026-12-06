@@ -17,5 +17,6 @@ No install needed. Unzip anywhere (a USB stick is fine) and run:
            Fedora: sudo dnf install webkit2gtk4.1). The .AppImage on the release
            page includes everything instead.
 
-Saved covers go to your Pictures folder, in "Album Art".
+Saved covers go to your Pictures folder, in "Album Art". To save somewhere
+else, click Change next to "Saving covers to" at the bottom of the window.
 Use "Check for updates" at the bottom of the window to look for a newer version.

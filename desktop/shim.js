@@ -47,10 +47,52 @@
     b.id = 'vFolder';
     b.className = 'btn';
     b.textContent = 'Show folder';
-    b.title = 'Open Pictures/Album Art';
+    b.title = 'Open the folder covers are saved to';
     b.addEventListener('click', (e) => { e.preventDefault(); call('open_save_folder').catch(() => {}); });
     btns.appendChild(b);
   };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add);
-  else add();
+
+  // Save folder setting at the bottom of the window:
+  //   Saving covers to: C:\Users\me\Pictures\Album Art · Change · Use default
+  const addSaveFolder = () => {
+    const foot = document.querySelector('footer');
+    if (!foot || document.getElementById('saveDir')) return;
+    const row = document.createElement('div');
+    row.id = 'saveDir';
+    row.style.cssText = 'flex-basis:100%;text-align:center;overflow-wrap:anywhere';
+    const label = document.createTextNode('Saving covers to: ');
+    const path = document.createElement('a');
+    path.href = '#';
+    path.title = 'Open this folder';
+    const link = (text, title) => {
+      const a = document.createElement('a');
+      a.href = '#';
+      a.textContent = text;
+      a.title = title;
+      return a;
+    };
+    const change = link('Change', 'Choose another folder');
+    const reset = link('Use default', 'Go back to Pictures/Album Art');
+    const sep = () => document.createTextNode(' · ');
+    const show = (info) => {
+      path.textContent = info.path;
+      reset.hidden = info.is_default;
+      resetSep.hidden = info.is_default;
+    };
+    const resetSep = document.createElement('span');
+    resetSep.textContent = ' · ';
+    const err = (e) => { path.textContent = 'Error: ' + e.message; };
+    path.addEventListener('click', (e) => { e.preventDefault(); call('open_save_folder').catch(err); });
+    change.addEventListener('click', (e) => { e.preventDefault(); call('choose_save_dir').then(show, err); });
+    reset.addEventListener('click', (e) => { e.preventDefault(); call('reset_save_dir').then(show, err); });
+    row.append(label, path, sep(), change, resetSep, reset);
+    foot.style.flexWrap = 'wrap';
+    foot.appendChild(row);
+    call('get_save_dir').then(show, err);
+  };
+
+  // setTimeout: after app/native.js adds Check for updates, so this row is last
+  const ready = () => { add(); setTimeout(addSaveFolder, 0); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready);
+  else ready();
 })();

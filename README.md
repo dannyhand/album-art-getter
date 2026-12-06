@@ -60,8 +60,9 @@ web requests (no browser CORS limits) and saves files. `desktop/shim.js` connect
 
 - The whole interface is built into the app, so it opens with or without internet. Any source that
   can't be reached shows its own error line, e.g. *Can't connect to itunes.apple.com*.
-- Saved covers go to **Pictures/Album Art**, never overwriting. **Show folder** in the cover
-  viewer opens that folder.
+- Saved covers go to **Pictures/Album Art** by default, never overwriting. To use another folder,
+  click **Change** next to *Saving covers to* at the bottom of the window (**Use default** switches
+  back). The choice is remembered. **Show folder** in the cover viewer opens the folder.
 - Web links open in your normal browser.
 
 Each release has installers and a portable zip (no install, just unzip and run) for each OS:
