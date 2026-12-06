@@ -9,11 +9,19 @@
     amazon:  'Amazon',
   };
   const ORDER = Object.keys(SOURCES);
+  // In the Android app, app/native.js provides this and no server is used.
+  const NATIVE = window.AAG_NATIVE || null;
   const $ = (s) => document.querySelector(s);
 
   const form = $('#searchForm'), qEl = $('#q'), artistEl = $('#artist');
   const grid = $('#grid'), statusEl = $('#status'), goBtn = $('#go');
-  const minSizeEl = $('#minSize'), sortEl = $('#sort');
+  const minSizeEl = $('#minSize'), sortEl = $('#sort'), squareEl = $('#squareOnly');
+  // "Square only": allow up to 5% difference between width and height
+  // (some real covers are a few pixels off, e.g. 1450x1415).
+  const isSquare = (r) => Math.abs(r.w - r.h) <= 0.05 * Math.max(r.w, r.h);
+  // true when a measured image should be hidden by the size/shape filters
+  const filteredOut = (r) => r.w !== null &&
+    (Math.min(r.w, r.h) < +minSizeEl.value || (squareEl.checked && !isSquare(r)));
 
   let mode = 'album';
   let results = [];      // all results from all sources
@@ -36,6 +44,7 @@
     cb.addEventListener('change', () => store.set('sources', enabledSources()));
   });
   minSizeEl.value = store.get('minSize', '600');
+  squareEl.checked = store.get('squareOnly', false);
   sortEl.value = store.get('sort', 'source');
   setMode(store.get('mode', 'album'));
 
@@ -56,6 +65,7 @@
   }
 
   minSizeEl.addEventListener('change', () => { store.set('minSize', minSizeEl.value); render(); });
+  squareEl.addEventListener('change', () => { store.set('squareOnly', squareEl.checked); render(); });
   sortEl.addEventListener('change', () => { store.set('sort', sortEl.value); render(); });
 
   /* ---------- search ---------- */
@@ -73,7 +83,7 @@
     const id = ++searchId;
     logLines = [];
     log(`Album Art Getter log | ${new Date().toISOString()} | ${navigator.userAgent}`);
-    log(`mode=${mode} q="${q}" artist="${artist}" sources=${srcs.join(',')} minSize=${minSizeEl.value}`);
+    log(`mode=${mode} q="${q}" artist="${artist}" sources=${srcs.join(',')} minSize=${minSizeEl.value} squareOnly=${squareEl.checked}`);
     results = [];
     measureQueue.length = 0;
     goBtn.disabled = true;
@@ -92,7 +102,8 @@
       const url = 'api/search.php?' + new URLSearchParams({ source: s, mode, q, artist });
       let data;
       let raw = '';
-      try {
+      if (NATIVE) data = await NATIVE.search(s, mode, q, artist);
+      else try {
         const r = await fetch(url);
         raw = await r.text();
         try { data = JSON.parse(raw); }
@@ -133,12 +144,12 @@
   async function probeSizes(items, id) {
     let sizes = {};
     try {
-      const r = await fetch('api/size.php', {
+      const urls = items.map((it) => it.full);
+      const data = NATIVE ? await NATIVE.sizes(urls) : await (await fetch('api/size.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ urls: items.map((it) => it.full) }),
-      });
-      const data = await r.json();
+        body: JSON.stringify({ urls }),
+      })).json();
       sizes = data.sizes || {};
       if (id === searchId) (data.log || []).forEach((l) => log(`  [${SOURCES[items[0].source]}] ${l}`));
     } catch (err) {
@@ -183,8 +194,7 @@
 
   /* ---------- rendering ---------- */
   function visible() {
-    const min = +minSizeEl.value;
-    let list = results.filter((r) => !r.failed && (r.w === null || Math.min(r.w, r.h) >= min));
+    let list = results.filter((r) => !r.failed && !filteredOut(r));
     if (sortEl.value === 'size') {
       list.sort((a, b) => (b.w || b.size || 0) - (a.w || a.size || 0));
     } else {
@@ -200,17 +210,17 @@
     if (!list.length) {
       if (searchId === 0) setEmpty('Search for an album, song, or artist.');
       else if (goBtn.disabled) setEmpty('Searching…');
-      else setEmpty(results.length ? 'Nothing big enough. Try lowering Min size.' : 'No results.');
+      else setEmpty(results.length ? 'Nothing matches the filters. Try a lower Min size or turn off Square only.' : 'No results.');
       return;
     }
     grid.innerHTML = '';
     list.forEach((item) => grid.appendChild(card(item)));
-    const hidden = results.filter((r) => r.w !== null && Math.min(r.w, r.h) < +minSizeEl.value).length;
+    const hidden = results.filter(filteredOut).length;
     if (hidden && !goBtn.disabled) {
       const n = document.createElement('div');
       n.className = 'empty';
       n.style.padding = '8px';
-      n.textContent = `${hidden} smaller image${hidden > 1 ? 's' : ''} hidden`;
+      n.textContent = `${hidden} image${hidden > 1 ? 's' : ''} hidden by filters`;
       grid.appendChild(n);
     }
   }
@@ -252,7 +262,7 @@
   // Re-render only if this item now needs to be hidden/moved; otherwise just update badge.
   let rerenderTimer = null;
   function updateCard(item) {
-    const tooSmall = item.failed || Math.min(item.w, item.h) < +minSizeEl.value;
+    const tooSmall = item.failed || filteredOut(item);
     if (tooSmall || sortEl.value === 'size') {
       clearTimeout(rerenderTimer);
       rerenderTimer = setTimeout(render, 150);
@@ -272,7 +282,10 @@
     if (item.w) bits.push(`${item.w}×${item.h}px`);
     $('#vMeta').textContent = bits.join(' · ');
     const name = [item.artist, item.album || item.title].filter(Boolean).join(' - ') || 'cover';
-    $('#vDownload').href = 'api/download.php?' + new URLSearchParams({ url: item.full, name });
+    const dl = $('#vDownload');
+    dl.textContent = 'Download';
+    if (NATIVE) { dl.removeAttribute('href'); dl.dataset.url = item.full; dl.dataset.name = name; }
+    else dl.href = 'api/download.php?' + new URLSearchParams({ url: item.full, name });
     $('#vOpen').href = item.full;
     const link = $('#vLink');
     link.hidden = !item.link;
@@ -280,6 +293,26 @@
     viewer.hidden = false;
     history.pushState({ viewer: true }, '');
   }
+  // App only: save the image to the phone instead of following a link
+  $('#vDownload').addEventListener('click', async (e) => {
+    if (!NATIVE) return;
+    e.preventDefault();
+    const dl = e.currentTarget;
+    if (dl.dataset.busy) return;
+    dl.dataset.busy = '1';
+    dl.textContent = 'Saving…';
+    try {
+      const where = await NATIVE.save(dl.dataset.url, dl.dataset.name);
+      dl.textContent = 'Saved';
+      log('saved: ' + where);
+      $('#vMeta').textContent += ' · Saved to ' + where;
+    } catch (err) {
+      dl.textContent = 'Save failed';
+      log('save failed: ' + err.message);
+    }
+    delete dl.dataset.busy;
+  });
+
   function closeViewer() { viewer.hidden = true; vImg.removeAttribute('src'); }
   $('#vClose').addEventListener('click', () => history.back());
   viewer.addEventListener('click', (e) => { if (e.target === viewer) history.back(); });
