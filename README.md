@@ -51,8 +51,22 @@ The app is built from the same files with [Capacitor](https://capacitorjs.com/).
 Capacitor's native HTTP plugin, which isn't blocked by browser CORS rules. Saved covers go to
 **Documents/Album Art** on the phone; saving the same cover again adds (1), (2), and so on instead of overwriting.
 
-To build it, run **Actions → Build Android APK → Run workflow**. The signed `.apk` and `.aab` are
-attached to the run as an artifact.
+## Releases
+
+Pushing a version tag builds everything and attaches it to a GitHub Release:
+
+1. Set `versionName` in `version.json` (and raise `versionCode` for Google Play).
+2. `git tag v1.0.2 && git push origin v1.0.2` (the tag must match `versionName`).
+
+The release gets the signed Android `.apk` and `.aab`, plus
+`album-art-getter-vX.Y.Z-server.zip`, which holds the website in an `albumart/` folder:
+
+```bash
+cd /var/www/html && sudo unzip -o album-art-getter-vX.Y.Z-server.zip
+```
+
+Your `api/config.php` is never in the zip, so an existing one is kept. Both builds can also be
+made without a tag from **Actions → Build Android APK and server zip → Run workflow**.
 
 - Raise `versionCode` in `version.json` for every build that goes to Google Play.
 - The icon is generated from `icons/icon-512.png`.
@@ -66,7 +80,7 @@ attached to the run as an artifact.
 - `api/size.php` (POST): measures images by reading only their headers, so the phone does not download full-size covers
 - `api/hosts.php`: the list of image hosts the server will fetch from
 - `app/native.js`: on-phone version of the `api/` files, loaded only in the Android app
-- `.github/workflows/build-apk.yml`: builds the Android app
+- `.github/workflows/build-apk.yml`: builds the Android app and the server zip
 
 ## Notes
 - YouTube Music has no public API. If it changes its internal format, that source may come back
