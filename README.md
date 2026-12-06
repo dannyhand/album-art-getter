@@ -5,9 +5,9 @@ which you can then save.
 
 Try it out at [dannyhand.us/albumart](https://dannyhand.us/albumart)
 
-Needs to be run in a browser, served from a server. (Tested with apache2)
+Available as an **Android app** and a **desktop app** for Windows, macOS and Linux.
 
-Also available as an **Android app** and a **desktop app** for Windows, macOS and Linux, which work without a server (see below).
+Or available as a website to be served from a server (Tested with apache2)
 
 ## Sources
 
