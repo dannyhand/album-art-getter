@@ -27,15 +27,18 @@ Modes:
 - **Artist**: lists that artist's albums.
 
 ## Install (Apache + PHP)
+1. Download the latest zip from [Releases](https://github.com/dannyhand/album-art-getter/releases), 
+2. Copy the unzipped files to a directory on your server. 
+   - On my apache2 Lightsail instance, the directory is */var/www/html/albumart/* so yours may be similar.
 
+3. Next, in your Linux terminal:
 ```bash
 sudo apt install php libapache2-mod-php php-curl php-mbstring
 sudo systemctl restart apache2
 ```
 
-Then copy the files from this repo to a directory on your server.
-
 ### Spotify (optional)
+- Requires Spotify Premium to use the Web API
 1. Create an app at https://developer.spotify.com/dashboard (pick *Web API*).
 2. `cp api/config.sample.php api/config.php` and paste in the Client ID and Secret.
 3. Make sure Apache allows `.htaccess` in this folder (`AllowOverride All`) so `config.php` can't be
