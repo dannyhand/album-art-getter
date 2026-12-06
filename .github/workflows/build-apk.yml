@@ -58,9 +58,13 @@ jobs:
           html, n = re.subn(r'(<script src="app\.js[^"]*"></script>)',
                             r'<script src="app/native.js"></script>\n\1', html, count=1)
           assert n == 1, "app.js script tag not found in index.html"
+          # Header label shows the version from version.json
+          import os
+          html, n = re.subn(r'(id="appVersion">)[^<]*', r'\g<1>v' + os.environ["VERSION"], html, count=1)
+          assert n == 1, "appVersion label not found in index.html"
           open(p, "w", encoding="utf-8").write(html)
           EOF
-          grep -n 'native.js' cap-build/www/index.html
+          grep -n -e 'native.js' -e 'appVersion' cap-build/www/index.html
 
       - name: Create Capacitor project
         working-directory: cap-build

@@ -46,7 +46,7 @@ Then copy the files from this repo to a directory on your server.
 The app is built from the same files with [Capacitor](https://capacitorjs.com/). It doesn't use
 `api/` or any server: `app/native.js` does the searching, size checks and saving on the phone with
 Capacitor's native HTTP plugin, which isn't blocked by browser CORS rules. Saved covers go to
-**Documents/Album Art** on the phone.
+**Documents/Album Art** on the phone; saving the same cover again adds (1), (2), and so on instead of overwriting.
 
 To build it, run **Actions → Build Android APK → Run workflow**. The signed `.apk` and `.aab` are
 attached to the run as an artifact.

@@ -342,7 +342,13 @@
         const perm = await FS.checkPermissions();
         if (perm.publicStorage !== 'granted') await FS.requestPermissions();
       } catch { /* not needed on newer Android */ }
-      const path = `Album Art/${safe}.${ext}`;
+      // Don't overwrite: "Name.jpg", then "Name (1).jpg", "Name (2).jpg", ...
+      let path = `Album Art/${safe}.${ext}`;
+      for (let n = 1; n < 1000; n++) {
+        try { await FS.stat({ path, directory: 'DOCUMENTS' }); }
+        catch { break; } // stat fails when the file doesn't exist yet
+        path = `Album Art/${safe} (${n}).${ext}`;
+      }
       await FS.writeFile({ path, data: res.data, directory: 'DOCUMENTS', recursive: true });
       return 'Documents/' + path;
     },
