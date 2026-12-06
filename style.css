@@ -35,7 +35,10 @@ h1 .ver { font-size: 13px; font-weight: 500; color: var(--dim); margin-left: 4px
   border: 1px solid var(--line); color: var(--dim); user-select: none; }
 .sources input:checked + span { color: #fff; border-color: var(--dim); background: var(--panel); }
 .sources small { opacity: .7; }
-.filters { display: flex; gap: 10px; font-size: 13px; color: var(--dim); }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 13px; color: var(--dim); }
+.filters > label { display: flex; align-items: center; white-space: nowrap; }
+.filters .check { display: flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
+.filters .check input { margin: 0; accent-color: var(--accent); width: 16px; height: 16px; }
 .filters select { margin-left: 4px; background: var(--panel); color: var(--text);
   border: 1px solid var(--line); border-radius: 6px; padding: 4px; font: inherit; }
 
