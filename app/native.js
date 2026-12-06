@@ -222,18 +222,31 @@
     log('amazon: page title: ' + (t ? preview(t[1], 120) : '(none)'));
     if (/captcha/i.test(html) && !/s-image/.test(html)) throw new Error('Amazon blocked the request (captcha)');
     const out = [], seen = new Set();
-    const tags = html.match(/<img[^>]+class="s-image"[^>]*>/gi) || [];
-    const dec = (s) => { const e = document.createElement('textarea'); e.innerHTML = s; return e.value; };
-    for (const tag of tags) {
-      const src = /src="([^"]+)"/.exec(tag);
+    const dec = (x) => { const e = document.createElement('textarea'); e.innerHTML = x; return e.value; };
+    // Each result is its own block; the artist is in a "by <name>" line, which
+    // isn't always there, so fall back to the artist that was searched for.
+    const starts = [...html.matchAll(/<div\b[^>]*data-component-type="s-search-result"[^>]*>/g)].map((m) => m.index);
+    const blocks = starts.map((st, k) => html.slice(st, starts[k + 1] ?? html.length));
+    let found = 0;
+    for (const block of blocks) {
+      const tag = /<img[^>]+class="s-image"[^>]*>/i.exec(block);
+      if (!tag) continue;
+      const src = /src="([^"]+)"/.exec(tag[0]);
       if (!src) continue;
-      const alt = /alt="([^"]*)"/.exec(tag);
+      const alt = /alt="([^"]*)"/.exec(tag[0]);
       const orig = dec(src[1]).replace(/\._[^/]*_(\.(jpg|png))$/i, '$1');
       if (seen.has(orig)) continue;
       seen.add(orig);
-      out.push(item(alt ? dec(alt[1]) : '', '', '', orig.replace(/(\.(jpg|png))$/i, '._SL600_$1'), orig));
+      const by = /<span[^>]*>\s*by\s*<\/span>\s*(?:<[^>]+>\s*)*([^<]{1,120})</i.exec(block);
+      const byName = by ? dec(by[1]).trim() : '';
+      if (byName) found++;
+      const asin = /data-asin="([A-Z0-9]{10})"/.exec(block);
+      out.push(item(alt ? dec(alt[1]) : '', byName || artist, '',
+        orig.replace(/(\.(jpg|png))$/i, '._SL600_$1'), orig, null,
+        asin ? `https://www.amazon.com/dp/${asin[1]}` : null));
       if (out.length >= LIMIT) break;
     }
+    log(`amazon: ${blocks.length} result blocks, artist found on ${found} of ${out.length}`);
     if (!out.length) throw new Error('No results (Amazon may have changed its page)');
     return out;
   }
