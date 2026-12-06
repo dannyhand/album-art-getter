@@ -1,1 +1,4 @@
 api/config.php
+desktop/dist/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/

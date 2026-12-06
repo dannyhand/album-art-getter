@@ -1,11 +1,13 @@
 # .github/workflows/build-apk.yml
-# Builds both versions of Album Art Getter:
+# Builds every version of Album Art Getter:
 #   android - the Android app (Capacitor, web files bundled in the APK). It has
 #             no server: app/native.js does the work on the phone.
+#   desktop - Windows, macOS and Linux apps (Tauri / Rust, in desktop/): installers
+#             plus portable zips. Also serverless, using app/native.js.
 #   server  - a zip of the website (with the PHP back end) to unzip on a server.
-# Pushing a tag like v1.0.2 builds both and attaches them to a GitHub Release.
+# Pushing a tag like v1.0.2 builds them all and attaches them to a GitHub Release.
 # The tag must match versionName in version.json.
-name: Build Android APK and server zip
+name: Build Android, desktop and server
 
 on:
   workflow_dispatch:
@@ -59,7 +61,7 @@ jobs:
           rsync -a \
             --exclude '.*' --exclude 'android' --exclude 'cap-build' \
             --exclude 'node_modules' --exclude 'sw.js' --exclude 'version.json' \
-            --exclude 'README.md' --exclude 'LICENSE' --exclude 'api' \
+            --exclude 'README.md' --exclude 'LICENSE' --exclude 'api' --exclude 'desktop' \
             "${{ matrix.src }}" cap-build/www/
 
       # Load app/native.js before app.js (app build only; the website never loads it).
@@ -205,6 +207,97 @@ jobs:
           name: ${{ matrix.app }}-v${{ env.VERSION }}-android
           path: out/
 
+  desktop:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            os: ubuntu-22.04        # older glibc, so the Linux build runs on more distros
+            args: ''
+            target: release
+          - platform: windows
+            os: windows-latest
+            args: ''
+            target: release
+          - platform: macos
+            os: macos-latest
+            args: --target universal-apple-darwin   # one app for Intel and Apple Silicon
+            target: universal-apple-darwin/release
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri -> target
+          key: ${{ matrix.platform }}
+
+      - name: Linux build dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev patchelf file
+
+      - name: Read version
+        run: echo "VERSION=$(jq -r .versionName version.json)" >> "$GITHUB_ENV"
+
+      # desktop/prepare.mjs (run by Tauri first) copies the web files into
+      # desktop/dist; the app version comes from version.json.
+      - name: Build
+        working-directory: desktop
+        run: |
+          echo "{\"version\": \"$VERSION\"}" > "$RUNNER_TEMP/version.json"
+          npx --yes @tauri-apps/cli@^2 build ${{ matrix.args }} --config "$RUNNER_TEMP/version.json"
+
+      # Installers, renamed to match the other release files, plus a portable
+      # zip (no install needed) for each OS.
+      - name: Collect installers and portable zip
+        run: |
+          B="desktop/src-tauri/target/${{ matrix.target }}"
+          N="album-art-getter-v$VERSION"
+          mkdir -p out stage/album-art-getter
+          cp desktop/PORTABLE.txt LICENSE stage/album-art-getter/
+          case "${{ matrix.platform }}" in
+            linux)
+              cp "$B"/bundle/deb/*.deb "out/$N-linux-amd64.deb"
+              cp "$B"/bundle/rpm/*.rpm "out/$N-linux-x86_64.rpm"
+              cp "$B"/bundle/appimage/*.AppImage "out/$N-linux-x86_64.AppImage"
+              cp "$B/album-art-getter" stage/album-art-getter/
+              chmod +x stage/album-art-getter/album-art-getter
+              (cd stage && zip -r -X "../out/$N-linux-x86_64-portable.zip" album-art-getter)
+              ;;
+            windows)
+              cp "$B"/bundle/msi/*.msi "out/$N-windows-x64.msi"
+              cp "$B"/bundle/nsis/*.exe "out/$N-windows-x64-setup.exe"
+              cp "$B/album-art-getter.exe" "stage/album-art-getter/Album Art Getter.exe"
+              (cd stage && 7z a -tzip "../out/$N-windows-x64-portable.zip" album-art-getter)
+              ;;
+            macos)
+              cp "$B"/bundle/dmg/*.dmg "out/$N-macos-universal.dmg"
+              cp -R "$B/bundle/macos/Album Art Getter.app" stage/album-art-getter/
+              ditto -c -k --keepParent stage/album-art-getter "out/$N-macos-universal-portable.zip"
+              ;;
+          esac
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: album-art-getter-v${{ env.VERSION }}-${{ matrix.platform }}
+          path: out/
+
   server:
     runs-on: ubuntu-latest
     steps:
@@ -241,10 +334,13 @@ jobs:
           name: album-art-getter-v${{ env.VERSION }}-server
           path: out/
 
-  # Tag builds only: put the APK, AAB and server zip on a GitHub Release.
+  # Tag builds only: put the APK, AAB, desktop apps and server zip on a GitHub Release.
+  # A failed desktop build doesn't hold back the Android app and server zip.
   release:
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: [android, server]
+    if: >-
+      !cancelled() && startsWith(github.ref, 'refs/tags/') &&
+      needs.android.result == 'success' && needs.server.result == 'success'
+    needs: [android, server, desktop]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

@@ -1,0 +1,21 @@
+Album Art Getter - portable version
+https://github.com/dannyhand/album-art-getter
+
+No install needed. Unzip anywhere (a USB stick is fine) and run:
+
+  Windows  "Album Art Getter.exe"
+           Needs Microsoft Edge WebView2, which Windows 10 and 11 already have.
+           If SmartScreen warns about an unknown app: More info > Run anyway.
+
+  macOS    "Album Art Getter.app"
+           The app isn't notarized by Apple, so the first time, right-click it
+           and choose Open. If macOS says it's damaged, run this in Terminal:
+             xattr -cr "/path/to/Album Art Getter.app"
+
+  Linux    ./album-art-getter
+           Needs WebKitGTK 4.1 (Debian/Ubuntu: sudo apt install libwebkit2gtk-4.1-0,
+           Fedora: sudo dnf install webkit2gtk4.1). The .AppImage on the release
+           page includes everything instead.
+
+Saved covers go to your Pictures folder, in "Album Art".
+Use "Check for updates" at the bottom of the window to look for a newer version.
