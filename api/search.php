@@ -23,10 +23,12 @@ function logLine($msg) { global $LOG; $LOG[] = $msg; }
 $configFile = __DIR__ . '/config.php';
 $CONFIG = file_exists($configFile) ? require $configFile : [];
 
-$source = $_GET['source'] ?? '';
-$mode   = $_GET['mode'] ?? 'album';
-$q      = trim($_GET['q'] ?? '');
-$artist = trim($_GET['artist'] ?? '');
+ini_set('display_errors', '0');   // a PHP warning must never break the JSON
+function param($k, $default = '') { $v = $_GET[$k] ?? $default; return is_string($v) ? $v : $default; }
+$source = param('source');
+$mode   = param('mode', 'album');
+$q      = trim(param('q'));
+$artist = trim(param('artist'));
 $limit  = 12;
 
 if (!in_array($mode, ['album', 'song', 'artist'], true)) $mode = 'album';

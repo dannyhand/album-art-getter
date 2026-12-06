@@ -6,8 +6,10 @@
  * GET api/download.php?url=<image url>&name=<filename without extension>
  */
 
-$url  = $_GET['url'] ?? '';
-$name = $_GET['name'] ?? 'cover';
+ini_set('display_errors', '0');   // never let a PHP warning leak into the response
+
+$url  = is_string($_GET['url'] ?? null) ? $_GET['url'] : '';
+$name = is_string($_GET['name'] ?? null) ? $_GET['name'] : 'cover';
 
 require __DIR__ . '/hosts.php';
 $ok = imageUrlAllowed($url);
@@ -33,8 +35,16 @@ if ($data === false || $code >= 400 || strpos($type, 'image/') !== 0) {
 }
 
 $ext = strpos($type, 'png') !== false ? 'png' : (strpos($type, 'webp') !== false ? 'webp' : 'jpg');
-$safe = trim(preg_replace('/[^\p{L}\p{N} ._-]+/u', '', $name)) ?: 'cover';
-$safe = mb_substr($safe, 0, 120);
+// Same rule as app/native.js: keep letters, symbols and emoji; "/" and "\" become "-",
+// ":" becomes " - "; drop characters that aren't allowed in filenames; no leading dots.
+$safe = preg_replace('/[\x00-\x1f\x7f]/u', '', $name) ?? '';
+$safe = preg_replace('/\s*:\s*/u', ' - ', $safe);
+$safe = preg_replace('#[/\\\\]#u', '-', $safe);
+$safe = preg_replace('/["*<>?|]/u', '', $safe);
+$safe = preg_replace('/\s+/u', ' ', $safe);
+$safe = preg_replace('/^[\s.]+|[\s.]+$/u', '', $safe);
+$safe = trim(mb_substr($safe, 0, 120));
+if (!preg_match('/[\p{L}\p{N}]/u', $safe)) $safe = 'cover';   // nothing but symbols -> "cover"
 
 header('Content-Type: ' . $type);
 header('Content-Length: ' . strlen($data));

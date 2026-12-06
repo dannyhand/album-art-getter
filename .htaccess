@@ -4,3 +4,6 @@
         Header set Cache-Control "no-cache"
     </FilesMatch>
 </IfModule>
+
+# If the repo is cloned straight into the web folder, don't serve git data
+RedirectMatch 404 /\.git(/|$)

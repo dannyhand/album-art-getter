@@ -124,13 +124,23 @@
         return;
       }
       el.innerHTML = `<b>${SOURCES[s]}</b>: ${data.results.length}`;
-      const items = data.results.map((r, i) => ({ ...r, source: s, idx: i, w: null, h: null, failed: false }));
+      const https = (u) => typeof u === 'string' && /^https:\/\//i.test(u);
+      const items = data.results
+        .filter((r) => https(r.full))   // only real image links
+        .map((r, i) => ({
+          ...r,
+          thumb: https(r.thumb) ? r.thumb : r.full,
+          link: https(r.link) ? r.link : null,
+          artist: r.artist || (mode === 'artist' ? q : artist),   // no artist from the source: use the one searched for
+          source: s, idx: i, w: null, h: null, failed: false,
+        }));
       results.push(...items);
       render();
       if (items.length) await probeSizes(items, id);
     }));
     if (id === searchId) {
       goBtn.disabled = false;
+      render();   // replace "Searching…" with the final message if nothing was found
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'logbtn';
@@ -239,7 +249,9 @@
         <div class="t"></div>
         <div class="a"></div>
       </div>`;
-    c.querySelector('img').src = item.thumb;
+    const img = c.querySelector('img');
+    img.onerror = () => { if (img.src !== item.full) img.src = item.full; };
+    img.src = item.thumb;
     c.querySelector('.t').textContent = item.title || item.album || '(untitled)';
     c.querySelector('.a').textContent = [item.artist, mode === 'song' ? item.album : ''].filter(Boolean).join(' — ');
     c.addEventListener('click', () => openViewer(item));
@@ -316,8 +328,14 @@
   function closeViewer() { viewer.hidden = true; vImg.removeAttribute('src'); }
   $('#vClose').addEventListener('click', () => history.back());
   viewer.addEventListener('click', (e) => { if (e.target === viewer) history.back(); });
-  window.addEventListener('popstate', () => { if (!viewer.hidden) closeViewer(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !viewer.hidden) history.back(); });
+  // Back (or Escape) closes whichever panel is open; on Android this keeps Back from exiting the app.
+  window.addEventListener('popstate', () => {
+    if (!logBox.hidden) logBox.hidden = true;
+    else if (!viewer.hidden) closeViewer();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && (!viewer.hidden || !logBox.hidden)) history.back();
+  });
 
   /* ---------- log viewer ---------- */
   const logBox = $('#logBox'), logText = $('#logText');
@@ -335,8 +353,9 @@
     });
     logText.value = lines.join('\n');
     logBox.hidden = false;
+    history.pushState({ log: true }, '');
   }
-  $('#logClose').addEventListener('click', () => { logBox.hidden = true; });
+  $('#logClose').addEventListener('click', () => history.back());
   $('#logCopy').addEventListener('click', async () => {
     const btn = $('#logCopy');
     try { await navigator.clipboard.writeText(logText.value); }
