@@ -74,7 +74,7 @@ Each release has installers and a portable zip (no install, just unzip and run) 
 
 | OS | Installer | Portable |
 |---|---|---|
-| Windows 10/11 | `-windows-x64-setup.exe` or `.msi` | `-windows-x64-portable.zip` |
+| Windows 10/11 | `-windows-x64-setup.exe` or `-windows-x64-setup.msi` | `-windows-x64-portable.zip` |
 | macOS (Intel and Apple Silicon) | `-macos-universal.dmg` | `-macos-universal-portable.zip` |
 | Linux | `.deb`, `.rpm` or `.AppImage` | `-linux-x86_64-portable.zip` (needs WebKitGTK 4.1) |
 
@@ -105,7 +105,7 @@ Pushing a version tag builds everything and attaches it to a GitHub Release:
 1. Set `versionName` in `version.json` (and raise `versionCode` for Google Play).
 2. `git tag v1.0.2 && git push origin v1.0.2` (the tag must match `versionName`).
 
-The release gets the signed Android `.apk` and `.aab`, the desktop installers and portable zips, plus
+The release gets the signed Android app (`-android.apk`, and `-android-bundle.aab` for Google Play), the desktop installers and portable zips, plus
 `album-art-getter-vX.Y.Z-server.zip`, which holds the website in an `albumart/` folder:
 
 ```bash

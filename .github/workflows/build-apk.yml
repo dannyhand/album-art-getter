@@ -194,11 +194,11 @@ jobs:
           "$BT/apksigner" sign --ks "$KS" --ks-key-alias android \
             --ks-pass env:KS_PASS --key-pass env:KEY_PASS \
             --v4-signing-enabled false \
-            --out "$GITHUB_WORKSPACE/out/${{ matrix.app }}-v$VERSION.apk" "$RUNNER_TEMP/aligned.apk"
+            --out "$GITHUB_WORKSPACE/out/${{ matrix.app }}-v$VERSION-android.apk" "$RUNNER_TEMP/aligned.apk"
 
-          cp bundle/release/app-release.aab "$GITHUB_WORKSPACE/out/${{ matrix.app }}-v$VERSION.aab"
+          cp bundle/release/app-release.aab "$GITHUB_WORKSPACE/out/${{ matrix.app }}-v$VERSION-android-bundle.aab"
           jarsigner -keystore "$KS" -storepass "$KS_PASS" -keypass "$KEY_PASS" \
-            "$GITHUB_WORKSPACE/out/${{ matrix.app }}-v$VERSION.aab" android
+            "$GITHUB_WORKSPACE/out/${{ matrix.app }}-v$VERSION-android-bundle.aab" android
 
           rm -f "$KS"
 
@@ -280,7 +280,7 @@ jobs:
               (cd stage && zip -r -X "../out/$N-linux-x86_64-portable.zip" album-art-getter)
               ;;
             windows)
-              cp "$B"/bundle/msi/*.msi "out/$N-windows-x64.msi"
+              cp "$B"/bundle/msi/*.msi "out/$N-windows-x64-setup.msi"
               cp "$B"/bundle/nsis/*.exe "out/$N-windows-x64-setup.exe"
               cp "$B/album-art-getter.exe" "stage/album-art-getter/Album Art Getter.exe"
               (cd stage && 7z a -tzip "../out/$N-windows-x64-portable.zip" album-art-getter)
