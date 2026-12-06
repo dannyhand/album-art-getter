@@ -9,6 +9,8 @@
     amazon:  'Amazon',
   };
   const ORDER = Object.keys(SOURCES);
+  // In the Android app, app/native.js provides this and no server is used.
+  const NATIVE = window.AAG_NATIVE || null;
   const $ = (s) => document.querySelector(s);
 
   const form = $('#searchForm'), qEl = $('#q'), artistEl = $('#artist');
@@ -92,7 +94,8 @@
       const url = 'api/search.php?' + new URLSearchParams({ source: s, mode, q, artist });
       let data;
       let raw = '';
-      try {
+      if (NATIVE) data = await NATIVE.search(s, mode, q, artist);
+      else try {
         const r = await fetch(url);
         raw = await r.text();
         try { data = JSON.parse(raw); }
@@ -133,12 +136,12 @@
   async function probeSizes(items, id) {
     let sizes = {};
     try {
-      const r = await fetch('api/size.php', {
+      const urls = items.map((it) => it.full);
+      const data = NATIVE ? await NATIVE.sizes(urls) : await (await fetch('api/size.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ urls: items.map((it) => it.full) }),
-      });
-      const data = await r.json();
+        body: JSON.stringify({ urls }),
+      })).json();
       sizes = data.sizes || {};
       if (id === searchId) (data.log || []).forEach((l) => log(`  [${SOURCES[items[0].source]}] ${l}`));
     } catch (err) {
@@ -272,7 +275,10 @@
     if (item.w) bits.push(`${item.w}×${item.h}px`);
     $('#vMeta').textContent = bits.join(' · ');
     const name = [item.artist, item.album || item.title].filter(Boolean).join(' - ') || 'cover';
-    $('#vDownload').href = 'api/download.php?' + new URLSearchParams({ url: item.full, name });
+    const dl = $('#vDownload');
+    dl.textContent = 'Download';
+    if (NATIVE) { dl.removeAttribute('href'); dl.dataset.url = item.full; dl.dataset.name = name; }
+    else dl.href = 'api/download.php?' + new URLSearchParams({ url: item.full, name });
     $('#vOpen').href = item.full;
     const link = $('#vLink');
     link.hidden = !item.link;
@@ -280,6 +286,26 @@
     viewer.hidden = false;
     history.pushState({ viewer: true }, '');
   }
+  // App only: save the image to the phone instead of following a link
+  $('#vDownload').addEventListener('click', async (e) => {
+    if (!NATIVE) return;
+    e.preventDefault();
+    const dl = e.currentTarget;
+    if (dl.dataset.busy) return;
+    dl.dataset.busy = '1';
+    dl.textContent = 'Saving…';
+    try {
+      const where = await NATIVE.save(dl.dataset.url, dl.dataset.name);
+      dl.textContent = 'Saved';
+      log('saved: ' + where);
+      $('#vMeta').textContent += ' · Saved to ' + where;
+    } catch (err) {
+      dl.textContent = 'Save failed';
+      log('save failed: ' + err.message);
+    }
+    delete dl.dataset.busy;
+  });
+
   function closeViewer() { viewer.hidden = true; vImg.removeAttribute('src'); }
   $('#vClose').addEventListener('click', () => history.back());
   viewer.addEventListener('click', (e) => { if (e.target === viewer) history.back(); });

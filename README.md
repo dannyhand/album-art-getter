@@ -6,6 +6,7 @@ which you can then save.
 Try it out at [dannyhand.us/albumart](https://dannyhand.us/albumart)
 
 Needs to be run in a browser, served from a server. (Tested with apache2)
+There is also an **Android app** that works without a server (see below).
 
 ## Sources
 
@@ -40,12 +41,29 @@ Then copy the files from this repo to a directory on your server.
 3. Make sure Apache allows `.htaccess` in this folder (`AllowOverride All`) so `config.php` can't be
    downloaded. The keys are only used server-side either way.
 
+## Android app
+
+The app is built from the same files with [Capacitor](https://capacitorjs.com/). It doesn't use
+`api/` or any server: `app/native.js` does the searching, size checks and saving on the phone with
+Capacitor's native HTTP plugin, which isn't blocked by browser CORS rules. Saved covers go to
+**Documents/Album Art** on the phone.
+
+To build it, run **Actions → Build Android APK → Run workflow**. The signed `.apk` and `.aab` are
+attached to the run as an artifact.
+
+- Raise `versionCode` in `version.json` for every build that goes to Google Play.
+- The icon is generated from `icons/icon-512.png`.
+- The workflow needs these repository secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`,
+  `KEY_PASSWORD` (the upload keystore, key alias `android`).
+
 ## Files
 - `index.html`, `style.css`, `app.js`: front end (no build step)
 - `api/search.php?source=&mode=&q=&artist=`: one source per request, returns JSON
 - `api/download.php?url=&name=`: saves an image with a proper filename
 - `api/size.php` (POST): measures images by reading only their headers, so the phone does not download full-size covers
 - `api/hosts.php`: the list of image hosts the server will fetch from
+- `app/native.js`: on-phone version of the `api/` files, loaded only in the Android app
+- `.github/workflows/build-apk.yml`: builds the Android app
 
 ## Notes
 - YouTube Music has no public API. If it changes its internal format, that source may come back
