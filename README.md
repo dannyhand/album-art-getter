@@ -6,7 +6,8 @@ which you can then save.
 Try it out at [dannyhand.us/albumart](https://dannyhand.us/albumart)
 
 Needs to be run in a browser, served from a server. (Tested with apache2)
-There is also an **Android app** that works without a server (see below).
+
+Also available as an **Android app** that works without a server (see below).
 
 ## Sources
 
