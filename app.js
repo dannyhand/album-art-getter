@@ -9,7 +9,7 @@
     amazon:  'Amazon',
   };
   const ORDER = Object.keys(SOURCES);
-  // In the Android app, app/native.js provides this and no server is used.
+  // In the Android and desktop apps, app/native.js provides this and no server is used.
   const NATIVE = window.AAG_NATIVE || null;
   const $ = (s) => document.querySelector(s);
 

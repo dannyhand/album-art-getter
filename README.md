@@ -7,7 +7,7 @@ Try it out at [dannyhand.us/albumart](https://dannyhand.us/albumart)
 
 Needs to be run in a browser, served from a server. (Tested with apache2)
 
-Also available as an **Android app** that works without a server (see below).
+Also available as an **Android app** and a **desktop app** for Windows, macOS and Linux, which work without a server (see below).
 
 ## Sources
 
@@ -51,6 +51,48 @@ The app is built from the same files with [Capacitor](https://capacitorjs.com/).
 Capacitor's native HTTP plugin, which isn't blocked by browser CORS rules. Saved covers go to
 **Documents/Album Art** on the phone; saving the same cover again adds (1), (2), and so on instead of overwriting.
 
+## Desktop app (Windows, macOS, Linux)
+
+Built with [Tauri](https://tauri.app/) in `desktop/`: a Rust program that shows the same
+`index.html` / `app.js` / `style.css` in a window. Like the Android app it needs no server:
+`app/native.js` does the searching, and the Rust side (`desktop/src-tauri/src/main.rs`) makes the
+web requests (no browser CORS limits) and saves files. `desktop/shim.js` connects the two.
+
+- The whole interface is built into the app, so it opens with or without internet. Any source that
+  can't be reached shows its own error line, e.g. *Can't connect to itunes.apple.com*.
+- Saved covers go to **Pictures/Album Art** by default, never overwriting. To use another folder,
+  click **Change** next to *Saving covers to* at the bottom of the window (**Use default** switches
+  back). The choice is remembered. **Show folder** in the cover viewer opens the folder.
+- Web links open in your normal browser.
+
+Each release has installers and a portable zip (no install, just unzip and run) for each OS:
+
+| OS | Installer | Portable |
+|---|---|---|
+| Windows 10/11 | `-windows-x64-setup.exe` or `.msi` | `-windows-x64-portable.zip` |
+| macOS (Intel and Apple Silicon) | `-macos-universal.dmg` | `-macos-universal-portable.zip` |
+| Linux | `.deb`, `.rpm` or `.AppImage` | `-linux-x86_64-portable.zip` (needs WebKitGTK 4.1) |
+
+The Mac app isn't notarized: the first time, right-click it and choose **Open**. If macOS says it's
+damaged, run `xattr -cr "/Applications/Album Art Getter.app"`.
+
+### Building it yourself
+Install [Rust](https://rustup.rs/) and Node.js (plus, on Linux, the
+[Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)), then:
+
+```bash
+cd desktop
+npx @tauri-apps/cli@^2 dev     # run it
+npx @tauri-apps/cli@^2 build   # installers in src-tauri/target/release/bundle/
+```
+
+`desktop/prepare.mjs` runs first and copies the web files into `desktop/dist`.
+
+## Check for updates
+
+The Android and desktop apps have **Check for updates** at the bottom of the page. It looks for a
+GitHub release with a higher version tag than the app's and, if there is one, links to this repo.
+
 ## Releases
 
 Pushing a version tag builds everything and attaches it to a GitHub Release:
@@ -58,7 +100,7 @@ Pushing a version tag builds everything and attaches it to a GitHub Release:
 1. Set `versionName` in `version.json` (and raise `versionCode` for Google Play).
 2. `git tag v1.0.2 && git push origin v1.0.2` (the tag must match `versionName`).
 
-The release gets the signed Android `.apk` and `.aab`, plus
+The release gets the signed Android `.apk` and `.aab`, the desktop installers and portable zips, plus
 `album-art-getter-vX.Y.Z-server.zip`, which holds the website in an `albumart/` folder:
 
 ```bash
@@ -66,7 +108,8 @@ cd /var/www/html && sudo unzip -o album-art-getter-vX.Y.Z-server.zip
 ```
 
 Your `api/config.php` is never in the zip, so an existing one is kept. Both builds can also be
-made without a tag from **Actions → Build Android APK and server zip → Run workflow**.
+made without a tag from **Actions → Build Android, desktop and server → Run workflow** (the files are then under the run's Artifacts).
+If a desktop build fails, the release still gets the Android app and server zip.
 
 - Raise `versionCode` in `version.json` for every build that goes to Google Play.
 - The icon is generated from `icons/icon-512.png`.
@@ -79,8 +122,9 @@ made without a tag from **Actions → Build Android APK and server zip → Run w
 - `api/download.php?url=&name=`: saves an image with a proper filename
 - `api/size.php` (POST): measures images by reading only their headers, so the phone does not download full-size covers
 - `api/hosts.php`: the list of image hosts the server will fetch from
-- `app/native.js`: on-phone version of the `api/` files, loaded only in the Android app
-- `.github/workflows/build-apk.yml`: builds the Android app and the server zip
+- `app/native.js`: on-device version of the `api/` files, plus Check for updates; loaded only in the Android and desktop apps
+- `desktop/`: the desktop app (Tauri / Rust)
+- `.github/workflows/build-apk.yml`: builds the Android app, desktop apps and server zip
 
 ## Notes
 - YouTube Music has no public API. If it changes its internal format, that source may come back

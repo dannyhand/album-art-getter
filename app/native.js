@@ -1,5 +1,5 @@
 /*
- * Album Art Getter - Android app (Capacitor) back end.
+ * Album Art Getter - Android app (Capacitor) and desktop app (Tauri) back end.
  *
  * The website uses the PHP files in api/. The Android app has no server, so this
  * file does the same work on the phone using Capacitor's native HTTP, which isn't
@@ -11,10 +11,13 @@
 (() => {
   'use strict';
   const Cap = window.Capacitor;
-  if (!Cap || !Cap.isNativePlatform || !Cap.isNativePlatform()) return;
+  // Desktop app (Tauri): desktop/shim.js sets AAG_DESKTOP, with the same
+  // http.request() as Capacitor's, done in Rust. Saving is done in Rust too.
+  const DESK = window.AAG_DESKTOP || null;
+  if (!DESK && (!Cap || !Cap.isNativePlatform || !Cap.isNativePlatform())) return;
   const plugin = (name) => (Cap.Plugins && Cap.Plugins[name]) || (Cap.registerPlugin && Cap.registerPlugin(name));
-  const Http = plugin('CapacitorHttp');
-  const FS = plugin('Filesystem');
+  const Http = DESK ? DESK.http : plugin('CapacitorHttp');
+  const FS = DESK ? null : plugin('Filesystem');
 
   const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
   const LIMIT = 12;
@@ -297,6 +300,7 @@
     const res = await Http.request({
       url, method: 'GET', responseType: 'arraybuffer',
       headers: { Range: 'bytes=0-131071' }, connectTimeout: 10000, readTimeout: 10000,
+      maxBytes: 131072, // desktop only; Capacitor ignores it
     });
     if (res.status !== 200 && res.status !== 206) throw new Error('HTTP ' + res.status);
     return imageSize(b64ToBytes(res.data, 131072));
@@ -315,6 +319,66 @@
     s = Array.from(s).slice(0, 120).join('').trim();
     return /[\p{L}\p{N}]/u.test(s) ? s : 'cover';   // nothing but symbols -> "cover"
   }
+
+  /* ---------------- check for updates (apps only) ---------------- */
+  // Looks for a release on GitHub with a higher version tag than this app
+  // and, if there is one, links to the repo's main page.
+  const REPO = 'dannyhand/album-art-getter';
+  const ver = (t) => {
+    const m = /^v?(\d+)\.(\d+)(?:\.(\d+))?/.exec(String(t || '').trim());
+    return m ? [+m[1], +m[2], +(m[3] || 0)] : null;
+  };
+  const newer = (a, b) => { for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]; return false; };
+
+  async function checkUpdates(out) {
+    const label = document.getElementById('appVersion');
+    const mine = ver(label && label.textContent);
+    out.textContent = 'Checking…';
+    try {
+      if (!mine) throw new Error('unknown app version');
+      const list = await getJson(() => {}, `https://api.github.com/repos/${REPO}/releases?per_page=30`, {
+        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'AlbumArtGetter' },
+      });
+      let best = null;
+      for (const r of Array.isArray(list) ? list : []) {
+        const v = !r.draft && !r.prerelease && ver(r.tag_name);
+        if (v && (!best || newer(v, best.v))) best = { v, tag: r.tag_name };
+      }
+      if (best && newer(best.v, mine)) {
+        out.textContent = `Update available: ${best.tag} · `;
+        const a = document.createElement('a');
+        a.href = `https://github.com/${REPO}`;
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.textContent = 'Get it on GitHub';
+        out.appendChild(a);
+      } else {
+        out.textContent = `Up to date (v${mine.join('.')})`;
+      }
+    } catch (e) {
+      out.textContent = "Couldn't check for updates: " + (e.message || e);
+    }
+  }
+
+  // "Check for updates" link in the footer
+  function addUpdateLink() {
+    const foot = document.querySelector('footer');
+    if (!foot || document.getElementById('updCheck')) return;
+    const dot = document.createElement('span');
+    dot.textContent = '·';
+    const a = document.createElement('a');
+    a.id = 'updCheck';
+    a.href = '#';
+    a.textContent = 'Check for updates';
+    const out = document.createElement('div');
+    out.id = 'updResult';
+    out.style.cssText = 'flex-basis:100%;text-align:center';
+    a.addEventListener('click', (e) => { e.preventDefault(); checkUpdates(out); });
+    foot.style.flexWrap = 'wrap';
+    foot.append(dot, a, out);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addUpdateLink);
+  else addUpdateLink();
 
   /* ---------------- public API used by app.js ---------------- */
   window.AAG_NATIVE = {
@@ -360,6 +424,7 @@
 
     // Saves to Documents/Album Art on the phone. Returns the saved path.
     async save(url, name) {
+      if (DESK) return DESK.save(url, safeName(name)); // desktop: Pictures/Album Art
       const res = await Http.request({ url, method: 'GET', responseType: 'arraybuffer', readTimeout: 30000 });
       if (res.status >= 400) throw new Error('HTTP ' + res.status);
       const head = b64ToBytes(res.data.slice(0, 64), 16);
