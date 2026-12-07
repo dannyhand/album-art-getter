@@ -22,9 +22,15 @@
 
   // Links to websites open in the browser (target=_blank does nothing in a
   // desktop window, and plain links would replace the app with the site).
+  // The app's own links (href="#" for Change, Check for updates, the folder
+  // path...) are left to their click handlers. On Windows the app page itself
+  // is http://tauri.localhost/, so "#" links also start with http and must be
+  // told apart by their origin.
   document.addEventListener('click', (e) => {
     const a = e.target.closest && e.target.closest('a[href]');
     if (!a || !/^https?:/i.test(a.href)) return;
+    if ((a.getAttribute('href') || '').startsWith('#')) return;
+    try { if (new URL(a.href).origin === location.origin) return; } catch (_) { return; }
     e.preventDefault();
     call('open_url', { url: a.href }).catch(() => {});
   }, true);
