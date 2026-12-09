@@ -61,7 +61,7 @@ jobs:
           rsync -a \
             --exclude '.*' --exclude 'android' --exclude 'cap-build' \
             --exclude 'node_modules' --exclude 'sw.js' --exclude 'version.json' \
-            --exclude 'README.md' --exclude 'LICENSE' --exclude 'api' --exclude 'desktop' \
+            --exclude 'README.md' --exclude 'LICENSE' --exclude 'api' --exclude 'desktop' --exclude 'screenshots' \
             "${{ matrix.src }}" cap-build/www/
 
       # Load app/native.js before app.js (app build only; the website never loads it).

@@ -9,6 +9,12 @@ Available as an **Android app** and a **desktop app** for Windows, macOS and Lin
 
 Or available as a website to be served from a server (Tested with apache2)
 
+<p>
+  <img src="screenshots/search-album.jpg" width="30%" alt="Album search results for In Between Dreams by Jack Johnson">
+  <img src="screenshots/viewer.jpg" width="30%" alt="Full-size cover viewer with Download, Open image and View on service buttons">
+  <img src="screenshots/search-song.jpg" width="30%" alt="Song search results for I'm Made of Wax by A Day to Remember">
+</p>
+
 ## Sources
 
 | Source | How | Max size | Key needed |
