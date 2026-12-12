@@ -1,4 +1,8 @@
-# Album Art Getter
+<p align="center">
+  <img src="icons/icon-512.png" width="128" height="128" alt="Album Art Getter App Icon">
+</p>
+
+<h1 align="center">Album Art Getter</h1>
 
 Search for an album, song, or artist and get large cover art from several services at once, 
 which you can then save.
