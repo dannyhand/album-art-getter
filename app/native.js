@@ -22,6 +22,8 @@
 
   const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
   const LIMIT = 12;
+  // Songs to ask for in song mode: many share an album cover, so this is more than are shown
+  const SONG_FETCH = 50;
 
   /* ---------------- HTTP helpers ---------------- */
 
@@ -77,36 +79,50 @@
   const item = (title, artist, album, thumb, full, size = null, link = null) =>
     ({ title, artist, album, thumb, full, size, link });
 
+  // Songs from the same album share its cover: keeps the first result for each cover, up to LIMIT.
+  function uniqueCovers(items) {
+    const byCover = new Map();
+    items.forEach((it) => { if (!byCover.has(it.full)) byCover.set(it.full, it); });
+    return [...byCover.values()].slice(0, LIMIT);
+  }
+
   /* ---------------- Apple Music ---------------- */
-  // Searches the iTunes Search API (free, no key). Its artwork links end in
-  // /100x100bb.jpg; asking for 3000x3000 returns the original, often 1400-3000px.
+  // Searches the iTunes Search API (free, no key). Its artwork links end in /100x100bb.jpg;
+  // asking for another size gives that size or the original, whichever is smaller. Originals
+  // are often 1400-3000px, some 4000px. The 3000px version is measured because Apple usually
+  // has it ready; `max` is the same cover with a higher limit, for the ones that turn out to
+  // be 3000px.
   async function apple(log, mode, q, artist) {
     const p = { media: 'music', limit: LIMIT, country: 'US' };
-    if (mode === 'song') { p.entity = 'song'; p.term = join(q, artist); }
+    if (mode === 'song') { p.entity = 'song'; p.term = join(q, artist); p.limit = SONG_FETCH; }
     else if (mode === 'artist') { p.entity = 'album'; p.attribute = 'artistTerm'; p.term = artist; p.limit = 25; }
     else { p.entity = 'album'; p.term = join(q, artist); }
     const j = await getJson(log, 'https://itunes.apple.com/search?' + qs(p));
-    return (j.results || []).filter((r) => r.artworkUrl100).map((r) => {
-      const base = r.artworkUrl100;
-      return item(
+    const out = (j.results || []).filter((r) => r.artworkUrl100).map((r) => {
+      // The artwork link for one size
+      const at = (px) => r.artworkUrl100.replace(/\/\d+x\d+bb\.(jpg|png)$/, `/${px}x${px}bb.jpg`);
+      return { ...item(
         mode === 'song' ? r.trackName || '' : r.collectionName || '',
         r.artistName || '', r.collectionName || '',
-        base.replace(/\/\d+x\d+bb\.(jpg|png)$/, '/600x600bb.jpg'),
-        base.replace(/\/\d+x\d+bb\.(jpg|png)$/, '/3000x3000bb.jpg'),
-        null, r.collectionViewUrl || r.trackViewUrl || null);
+        at(600), at(3000), null, r.collectionViewUrl || r.trackViewUrl || null), max: at(6000) };
     });
+    return mode === 'song' ? uniqueCovers(out) : out;
   }
 
   /* ---------------- Deezer ---------------- */
-  // Searches Deezer's public API (no key). Covers are 1000x1000. Artist mode looks up
-  // the artist first, then lists their albums.
+  // Deezer's largest listed cover (cover_xl) is 1000px, but the same address with 1900x1900
+  // gives up to 1900px, or the original if that's smaller.
+  const deezerFull = (cover) => cover.replace('/1000x1000-', '/1900x1900-');
+
+  // Searches Deezer's public API (no key). Artist mode looks up the artist first, then lists
+  // their albums.
   async function deezer(log, mode, q, artist) {
     if (mode === 'song') {
       const query = artist ? `track:"${q}" artist:"${artist}"` : q;
-      const j = await getJson(log, 'https://api.deezer.com/search/track?' + qs({ q: query, limit: LIMIT }));
-      return (j.data || []).filter((r) => r.album && r.album.cover_xl).map((r) =>
+      const j = await getJson(log, 'https://api.deezer.com/search/track?' + qs({ q: query, limit: SONG_FETCH }));
+      return uniqueCovers((j.data || []).filter((r) => r.album && r.album.cover_xl).map((r) =>
         item(r.title || '', (r.artist || {}).name || '', r.album.title || '',
-          r.album.cover_big || r.album.cover_xl, r.album.cover_xl, 1000, r.link || null));
+          r.album.cover_big || r.album.cover_xl, deezerFull(r.album.cover_xl), 1900, r.link || null)));
     }
     let j, artistName = null;
     if (mode === 'artist') {
@@ -121,27 +137,36 @@
     }
     return (j.data || []).filter((r) => r.cover_xl).map((r) =>
       item(r.title || '', artistName || (r.artist || {}).name || '', r.title || '',
-        r.cover_big || r.cover_xl, r.cover_xl, 1000, r.link || null));
+        r.cover_big || r.cover_xl, deezerFull(r.cover_xl), 1900, r.link || null));
   }
 
   /* ---------------- YouTube Music ---------------- */
-  let visitorId = null;
+  const VISITOR_KEY = 'aaf_ytmVisitor';
+  const DAY = 24 * 60 * 60 * 1000;
   // Gets the visitor ID that YouTube Music gives each browser; without one, filtered
-  // searches come back empty. Returns '' if there isn't one.
+  // searches come back empty. It's remembered for a day, because getting one means loading
+  // the whole home page (about 400 KB). Returns '' if there isn't one.
   async function ytmVisitorId(log) {
-    if (visitorId !== null) { log('ytmusic: using cached visitor id'); return visitorId; }
+    try {
+      const saved = JSON.parse(localStorage.getItem(VISITOR_KEY));
+      if (saved && saved.id && Date.now() - saved.time < DAY) {
+        log('ytmusic: using cached visitor id');
+        return saved.id;
+      }
+    } catch { /* storage is blocked: get a new one */ }
     try {
       const html = await http(log, 'https://music.youtube.com/', {
         headers: { 'User-Agent': BROWSER_UA, 'Accept-Language': 'en-US,en;q=0.9' },
       });
       const m = /"VISITOR_DATA":"([^"]+)"/.exec(html);
-      visitorId = m ? m[1] : '';
       log(m ? 'ytmusic: got new visitor id' : 'ytmusic: no VISITOR_DATA on home page');
+      if (!m) return '';
+      try { localStorage.setItem(VISITOR_KEY, JSON.stringify({ id: m[1], time: Date.now() })); } catch { /* blocked */ }
+      return m[1];
     } catch (e) {
-      visitorId = '';
       log('ytmusic: visitor id fetch failed: ' + e.message);
+      return '';
     }
-    return visitorId;
   }
 
   // Collects every object stored under `key`, at any depth inside node, into out.
@@ -327,15 +352,66 @@
     return null;
   }
 
-  // Measures one image from the first 128 KB of the file. Returns [w, h] or null.
+  // The size is nearly always in the first 16 KB of a file; a few need more
+  const PROBE_BYTES = [16384, 131072];
+
+  // Measures an image by reading the start of it in the page and then hanging up. Apple often
+  // sends the whole file (1-4 MB) even when asked for a part, and Capacitor's HTTP can't stop
+  // early, but this can. Returns [w, h], null if the size wasn't found, or undefined if the
+  // image host doesn't allow web pages to read its files.
+  async function streamSize(url) {
+    const buf = new Uint8Array(PROBE_BYTES[1]);
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), 10000);
+    try {
+      for (const max of PROBE_BYTES) {
+        let res;
+        try {
+          res = await fetch(url, {
+            signal: stop.signal, credentials: 'omit', referrerPolicy: 'no-referrer',
+            headers: { Range: `bytes=0-${max - 1}` },
+          });
+        } catch { return undefined; }
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const reader = res.body.getReader();
+        let n = 0;
+        while (n < buf.length) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const part = value.subarray(0, buf.length - n);
+          buf.set(part, n);
+          n += part.length;
+          const size = imageSize(buf.subarray(0, n));
+          if (size) return size;
+        }
+        if (n < max || n === buf.length) break;   // that was all of it, or as much as we'll read
+      }
+      return null;
+    } finally {
+      clearTimeout(timer);
+      stop.abort();   // hang up
+    }
+  }
+
+  // Measures one image. Returns [w, h] or null. The desktop app and hosts that don't allow
+  // streamSize() use the app's own HTTP.
   async function probeOne(url) {
-    const res = await Http.request({
-      url, method: 'GET', responseType: 'arraybuffer',
-      headers: { Range: 'bytes=0-131071' }, connectTimeout: 10000, readTimeout: 10000,
-      maxBytes: 131072, // desktop only; Capacitor ignores it
-    });
-    if (res.status !== 200 && res.status !== 206) throw new Error('HTTP ' + res.status);
-    return imageSize(b64ToBytes(res.data, 131072));
+    if (!DESK) {
+      const size = await streamSize(url);
+      if (size !== undefined) return size;
+    }
+    for (const max of PROBE_BYTES) {
+      const res = await Http.request({
+        url, method: 'GET', responseType: 'arraybuffer',
+        headers: { Range: `bytes=0-${max - 1}` }, connectTimeout: 10000, readTimeout: 10000,
+        maxBytes: max, // desktop only; Capacitor ignores it
+      });
+      if (res.status !== 200 && res.status !== 206) throw new Error('HTTP ' + res.status);
+      const bytes = b64ToBytes(res.data, PROBE_BYTES[1]);
+      const size = imageSize(bytes);
+      if (size || bytes.length < max) return size;
+    }
+    return null;
   }
 
   // Same rule as api/download.php: keep letters, symbols and emoji; "/" and "\" become "-",

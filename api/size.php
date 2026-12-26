@@ -1,8 +1,9 @@
 <?php
 /**
- * Size probe: reads only the first part of each image (up to 128 KB) and pulls the
- * width/height out of the JPEG/PNG/WebP header, so the phone doesn't have to
- * download full 3000px covers just to measure them.
+ * Size probe: reads only the start of each image and pulls the width/height out of the
+ * JPEG/PNG/WebP header, so the phone doesn't have to download full 3000px covers just to
+ * measure them. 16 KB is nearly always enough; the few that need more are read again up
+ * to 128 KB.
  *
  * POST api/size.php   body: {"urls": ["https://...", ...]}  (max 40)
  * Returns {"sizes": {"<url>": [w, h] or null}, "log": [...]}
@@ -12,56 +13,69 @@ require __DIR__ . '/hosts.php';
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
-const PROBE_BYTES = 131072;
-
 $in = json_decode(file_get_contents('php://input'), true);
 $urls = array_values(array_unique(array_filter((array)($in['urls'] ?? []), 'is_string')));
 $urls = array_slice(array_filter($urls, 'imageUrlAllowed'), 0, 40);
 
 $log = [];
+$sizes = array_fill_keys($urls, null);
 $t0 = microtime(true);
-$mh = curl_multi_init();
-$handles = [];
-$buffers = [];
-foreach ($urls as $i => $url) {
-    $ch = curl_init($url);
-    $buffers[$i] = '';
-    curl_setopt_array($ch, [
-        CURLOPT_FOLLOWLOCATION => false,
-        CURLOPT_TIMEOUT        => 10,
-        CURLOPT_PROTOCOLS      => CURLPROTO_HTTPS,
-        CURLOPT_USERAGENT      => 'Mozilla/5.0 AlbumArtGetter',
-        CURLOPT_HTTPHEADER     => ['Range: bytes=0-' . (PROBE_BYTES - 1)],
-        // stop reading once we have enough, even if the server ignores Range
-        CURLOPT_WRITEFUNCTION  => function ($ch, $chunk) use (&$buffers, $i) {
-            $buffers[$i] .= $chunk;
-            return strlen($buffers[$i]) >= PROBE_BYTES ? -1 : strlen($chunk);
-        },
-    ]);
-    curl_multi_add_handle($mh, $ch);
-    $handles[$i] = $ch;
+$todo = $urls;
+foreach ([16384, 131072] as $bytes) {
+    $retry = [];
+    foreach (fetchStarts($todo, $bytes) as $url => [$code, $data]) {
+        $good = $code === 200 || $code === 206;
+        $sizes[$url] = $good ? imageSize($data) : null;
+        if ($sizes[$url]) continue;
+        if ($good && strlen($data) >= $bytes && $bytes < 131072) $retry[] = $url;   // cut off: read more
+        else $log[] = "no size: HTTP $code, " . strlen($data) . " bytes read: $url";
+    }
+    if (!$retry) break;
+    $todo = $retry;
 }
-do {
-    $status = curl_multi_exec($mh, $running);
-    if ($running) curl_multi_select($mh, 1.0);
-} while ($running && $status === CURLM_OK);
-
-$sizes = [];
-$ok = 0;
-foreach ($handles as $i => $ch) {
-    $url = $urls[$i];
-    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $dim = ($code === 200 || $code === 206) ? imageSize($buffers[$i]) : null;
-    $sizes[$url] = $dim;
-    if ($dim) $ok++;
-    else $log[] = "no size: HTTP $code, " . strlen($buffers[$i]) . " bytes read: $url";
-    curl_multi_remove_handle($mh, $ch);
-    curl_close($ch);
-}
-curl_multi_close($mh);
+$ok = count(array_filter($sizes));
 array_unshift($log, sprintf('size probe: %d/%d measured in %dms', $ok, count($urls), (microtime(true) - $t0) * 1000));
 
 echo json_encode(['sizes' => (object)$sizes, 'log' => $log], JSON_UNESCAPED_SLASHES);
+
+// Downloads the first $bytes of every URL at the same time.
+// Returns [url => [HTTP status, data]].
+function fetchStarts($urls, $bytes) {
+    $mh = curl_multi_init();
+    $handles = [];
+    $buffers = [];
+    foreach ($urls as $url) {
+        $ch = curl_init($url);
+        $buffers[$url] = '';
+        curl_setopt_array($ch, [
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_TIMEOUT        => 10,
+            CURLOPT_PROTOCOLS      => CURLPROTO_HTTPS,
+            CURLOPT_USERAGENT      => 'Mozilla/5.0 AlbumArtGetter',
+            CURLOPT_RANGE          => '0-' . ($bytes - 1),
+            CURLOPT_PIPEWAIT       => true,   // share one connection per host (HTTP/2)
+            // stop reading once we have enough, even if the server ignores Range
+            CURLOPT_WRITEFUNCTION  => function ($ch, $chunk) use (&$buffers, $url, $bytes) {
+                $buffers[$url] .= $chunk;
+                return strlen($buffers[$url]) >= $bytes ? -1 : strlen($chunk);
+            },
+        ]);
+        curl_multi_add_handle($mh, $ch);
+        $handles[$url] = $ch;
+    }
+    do {
+        $status = curl_multi_exec($mh, $running);
+        if ($running) curl_multi_select($mh, 1.0);
+    } while ($running && $status === CURLM_OK);
+
+    $out = [];
+    foreach ($handles as $url => $ch) {
+        $out[$url] = [curl_getinfo($ch, CURLINFO_HTTP_CODE), $buffers[$url]];
+        curl_multi_remove_handle($mh, $ch);
+    }
+    curl_multi_close($mh);
+    return $out;
+}
 
 /* Width/height from the start of a JPEG, PNG, or WebP file. */
 function imageSize($b) {

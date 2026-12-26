@@ -5,5 +5,12 @@
     </FilesMatch>
 </IfModule>
 
+# Compress the search results (Apache already does this for pages, scripts and styles)
+<IfModule mod_deflate.c>
+    <IfModule mod_filter.c>
+        AddOutputFilterByType DEFLATE application/json
+    </IfModule>
+</IfModule>
+
 # If the repo is cloned straight into the web folder, don't serve git data
 RedirectMatch 404 /\.git(/|$)
