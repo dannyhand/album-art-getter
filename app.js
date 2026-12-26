@@ -11,6 +11,7 @@
   const ORDER = Object.keys(SOURCES);
   // In the Android and desktop apps, app/native.js provides this and no server is used.
   const NATIVE = window.AAG_NATIVE || null;
+  // Short for document.querySelector: the first element matching a CSS selector.
   const $ = (s) => document.querySelector(s);
 
   const form = $('#searchForm'), qEl = $('#q'), artistEl = $('#artist');
@@ -28,14 +29,18 @@
   let searchId = 0;      // ignore responses from older searches
   let logLines = [];     // debug log for the current search
 
+  // Adds a timestamped line to the debug log shown by the Log button.
   function log(msg) {
     const t = new Date().toTimeString().slice(0, 8);
     logLines.push(`[${t}] ${msg}`);
   }
 
   /* ---------- saved settings ---------- */
+  // Settings remembered between visits (localStorage, keys start with "aaf_").
   const store = {
+    // Reads setting k, or returns the default d if it's missing or storage is blocked.
     get(k, d) { try { const v = localStorage.getItem('aaf_' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+    // Saves setting k; does nothing if storage is blocked.
     set(k, v) { try { localStorage.setItem('aaf_' + k, JSON.stringify(v)); } catch {} },
   };
   const savedSources = store.get('sources', null);
@@ -52,6 +57,8 @@
   document.querySelectorAll('.tab').forEach((t) =>
     t.addEventListener('click', () => { setMode(t.dataset.mode); qEl.focus(); }));
 
+  // Switches between "album", "song" and "artist" search: highlights the tab, updates
+  // the main box's placeholder, and hides the artist box in artist mode.
   function setMode(m) {
     mode = m;
     store.set('mode', m);
@@ -60,6 +67,7 @@
     artistEl.hidden = m === 'artist';
   }
 
+  // The sources that are switched on, e.g. ['apple', 'deezer'].
   function enabledSources() {
     return [...document.querySelectorAll('#sources input:checked')].map((c) => c.value);
   }
@@ -79,6 +87,8 @@
     search(q, artist, srcs);
   });
 
+  // Runs a search on every source in srcs at once. Each source's results are shown as
+  // soon as they arrive, then measured; the Log button appears when all are finished.
   async function search(q, artist, srcs) {
     const id = ++searchId;
     logLines = [];
@@ -124,6 +134,7 @@
         return;
       }
       el.innerHTML = `<b>${SOURCES[s]}</b>: ${data.results.length}`;
+      // true for a string that is an https:// address
       const https = (u) => typeof u === 'string' && /^https:\/\//i.test(u);
       const items = data.results
         .filter((r) => https(r.full))   // only real image links
@@ -151,6 +162,9 @@
   }
 
   /* ---------- ask the server for sizes (reads only the image headers) ---------- */
+  // Fills in the real width and height of items (all from one source) without downloading
+  // the full images. id is the search they belong to; answers for an older search are
+  // ignored. Anything that couldn't be measured is queued for pumpMeasure().
   async function probeSizes(items, id) {
     let sizes = {};
     try {
@@ -180,6 +194,8 @@
   /* ---------- fallback: measure in the browser (a few at a time) ---------- */
   const measureQueue = [];
   let active = 0;
+  // Measures queued images by loading them, at most 4 at once. Each one that finishes
+  // starts the next.
   function pumpMeasure() {
     while (active < 4 && measureQueue.length) {
       const item = measureQueue.shift();
@@ -197,12 +213,14 @@
         log(`image failed to load: [${SOURCES[item.source]}] ${item.full}`);
         done();
       };
+      // Frees this image's slot, updates its card and starts the next one
       const done = () => { active--; if (myId === searchId) { updateCard(item); pumpMeasure(); } };
       img.src = item.full;
     }
   }
 
   /* ---------- rendering ---------- */
+  // The results that pass the filters, in the chosen sort order.
   function visible() {
     let list = results.filter((r) => !r.failed && !filteredOut(r));
     if (sortEl.value === 'size') {
@@ -213,8 +231,10 @@
     return list;
   }
 
+  // Shows a message in place of the results.
   function setEmpty(msg) { grid.innerHTML = `<div class="empty">${esc(msg)}</div>`; }
 
+  // Redraws the results grid from the current results, filters and sort order.
   function render() {
     const list = visible();
     if (!list.length) {
@@ -235,6 +255,8 @@
     }
   }
 
+  // Builds the card for one result: thumbnail, source label, size badge, title and artist.
+  // Clicking it opens the viewer.
   function card(item) {
     const c = document.createElement('div');
     c.className = 'card';
@@ -259,6 +281,8 @@
     return c;
   }
 
+  // Updates a card's size badge: green for 600px and up, yellow for smaller, and
+  // "…" (or the size the source claims) until it has been measured.
   function setDim(item) {
     if (!item.el) return;
     const d = item.el.querySelector('.dim');
@@ -271,8 +295,9 @@
     }
   }
 
-  // Re-render only if this item now needs to be hidden/moved; otherwise just update badge.
   let rerenderTimer = null;
+  // Called when one image has been measured: redraws the grid only if the card now has to
+  // be hidden or moved, otherwise just updates its size badge.
   function updateCard(item) {
     const tooSmall = item.failed || filteredOut(item);
     if (tooSmall || sortEl.value === 'size') {
@@ -285,6 +310,7 @@
 
   /* ---------- viewer ---------- */
   const viewer = $('#viewer'), vImg = $('#vImg');
+  // Opens the full-size viewer for a result and points its buttons at that image.
   function openViewer(item) {
     vImg.src = item.full;
     $('#vTitle').textContent = item.title || item.album || '(untitled)';
@@ -325,6 +351,7 @@
     delete dl.dataset.busy;
   });
 
+  // Hides the viewer and stops loading its image.
   function closeViewer() { viewer.hidden = true; vImg.removeAttribute('src'); }
   $('#vClose').addEventListener('click', () => history.back());
   viewer.addEventListener('click', (e) => { if (e.target === viewer) history.back(); });
@@ -339,6 +366,7 @@
 
   /* ---------- log viewer ---------- */
   const logBox = $('#logBox'), logText = $('#logText');
+  // Opens the debug log: this search's log lines plus the size of every image found.
   function openLog() {
     const measured = results.filter((r) => r.w);
     const lines = logLines.slice();
@@ -364,6 +392,7 @@
     setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
   });
 
+  // Escapes text so it can be put into HTML safely.
   function esc(s) {
     return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }

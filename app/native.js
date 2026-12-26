@@ -15,6 +15,7 @@
   // http.request() as Capacitor's, done in Rust. Saving is done in Rust too.
   const DESK = window.AAG_DESKTOP || null;
   if (!DESK && (!Cap || !Cap.isNativePlatform || !Cap.isNativePlatform())) return;
+  // Gets a Capacitor plugin by name, with or without Capacitor's JavaScript bundle.
   const plugin = (name) => (Cap.Plugins && Cap.Plugins[name]) || (Cap.registerPlugin && Cap.registerPlugin(name));
   const Http = DESK ? DESK.http : plugin('CapacitorHttp');
   const FS = DESK ? null : plugin('Filesystem');
@@ -24,11 +25,14 @@
 
   /* ---------------- HTTP helpers ---------------- */
 
+  // The start of a web page or response as one line of plain text, for the log.
   function preview(s, len = 400) {
     return String(s).replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
       .replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, len);
   }
 
+  // Makes a request, writes it to the log and returns the body. opts: method, headers,
+  // data, responseType. Throws if the request fails or the status is 400 or higher.
   async function http(log, url, opts = {}) {
     const t0 = Date.now();
     const method = opts.method || 'GET';
@@ -56,6 +60,7 @@
     return body;
   }
 
+  // Same as http(), but returns parsed JSON. (Capacitor may already have parsed it.)
   async function getJson(log, url, opts) {
     const body = await http(log, url, opts);
     if (body && typeof body === 'object') return body;
@@ -63,12 +68,18 @@
     catch { throw new Error('Bad JSON from ' + new URL(url).host); }
   }
 
+  // Turns an object into a URL query string.
   const qs = (o) => new URLSearchParams(o).toString();
+  // Joins the search words that aren't empty with spaces.
   const join = (...p) => p.filter((x) => x).join(' ').trim();
+  // One search result, in the format app.js expects (same fields as api/search.php).
+  // size is the largest edge the source claims, or null; link is the album's web page.
   const item = (title, artist, album, thumb, full, size = null, link = null) =>
     ({ title, artist, album, thumb, full, size, link });
 
   /* ---------------- Apple Music ---------------- */
+  // Searches the iTunes Search API (free, no key). Its artwork links end in
+  // /100x100bb.jpg; asking for 3000x3000 returns the original, often 1400-3000px.
   async function apple(log, mode, q, artist) {
     const p = { media: 'music', limit: LIMIT, country: 'US' };
     if (mode === 'song') { p.entity = 'song'; p.term = join(q, artist); }
@@ -87,6 +98,8 @@
   }
 
   /* ---------------- Deezer ---------------- */
+  // Searches Deezer's public API (no key). Covers are 1000x1000. Artist mode looks up
+  // the artist first, then lists their albums.
   async function deezer(log, mode, q, artist) {
     if (mode === 'song') {
       const query = artist ? `track:"${q}" artist:"${artist}"` : q;
@@ -113,6 +126,8 @@
 
   /* ---------------- YouTube Music ---------------- */
   let visitorId = null;
+  // Gets the visitor ID that YouTube Music gives each browser; without one, filtered
+  // searches come back empty. Returns '' if there isn't one.
   async function ytmVisitorId(log) {
     if (visitorId !== null) { log('ytmusic: using cached visitor id'); return visitorId; }
     try {
@@ -129,6 +144,7 @@
     return visitorId;
   }
 
+  // Collects every object stored under `key`, at any depth inside node, into out.
   function findKey(node, key, out) {
     if (Array.isArray(node)) node.forEach((v) => findKey(v, key, out));
     else if (node && typeof node === 'object') {
@@ -139,9 +155,13 @@
     }
     return out;
   }
+  // Joins YouTube's list of text pieces ([{text}, ...]) into one string.
   const runsText = (runs) => (runs || []).map((r) => r.text || '').join('').trim();
+  // Follows a path of keys into nested data; undefined if any step is missing.
   const dig = (o, ...path) => path.reduce((a, k) => (a == null ? undefined : a[k]), o);
 
+  // Runs one YouTube Music search and returns its result rows. params is YouTube's code
+  // for a filter (albums or songs), or null for an unfiltered search.
   async function ytmRows(log, query, params) {
     const d = new Date();
     const ver = `1.${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}.01.00`;
@@ -171,6 +191,8 @@
     return rows;
   }
 
+  // Searches YouTube Music through the endpoint its own website uses (there's no official
+  // API). If the filtered search is empty, does a plain one and keeps albums and songs.
   async function ytmusic(log, mode, q, artist) {
     const params = mode === 'song' ? 'EgWKAQIIAWoMEA4QChADEAQQCRAF' : 'EgWKAQIYAWoMEA4QChADEAQQCRAF';
     const query = mode === 'artist' ? artist : join(q, artist);
@@ -216,6 +238,8 @@
 
   /* ---------------- Amazon (beta) ---------------- */
   // Often blocked from servers; a phone's own connection may get through.
+  // Reads Amazon's search results page. Image links look like .../I/81AbC._AC_UY218_.jpg;
+  // removing the ._..._ part gives the original image.
   async function amazon(log, mode, q, artist) {
     const query = mode === 'artist' ? `${artist} album` : join(q, artist);
     const html = await http(log, 'https://www.amazon.com/s?' + qs({ k: query, i: 'popular' }), {
@@ -225,6 +249,7 @@
     log('amazon: page title: ' + (t ? preview(t[1], 120) : '(none)'));
     if (/captcha/i.test(html) && !/s-image/.test(html)) throw new Error('Amazon blocked the request (captcha)');
     const out = [], seen = new Set();
+    // Turns HTML entities (&amp;) back into characters
     const dec = (x) => { const e = document.createElement('textarea'); e.innerHTML = x; return e.value; };
     // Each result is its own block; the artist is in a "by <name>" line, which
     // isn't always there, so fall back to the artist that was searched for.
@@ -257,6 +282,7 @@
   const SOURCES = { apple, deezer, ytmusic, amazon };
 
   /* ---------------- image size from file header ---------------- */
+  // Decodes base64 to bytes, keeping at most the first max bytes.
   function b64ToBytes(b64, max) {
     const bin = atob(b64);
     const n = Math.min(bin.length, max);
@@ -265,11 +291,16 @@
     return out;
   }
 
+  // Reads [width, height] from the first bytes of a JPEG, PNG or WebP file, or returns
+  // null if they aren't there. Same as imageSize() in api/size.php.
   function imageSize(b) {
     const n = b.length;
     if (n < 24) return null;
+    // 16-bit number at position p
     const u16be = (p) => (b[p] << 8) | b[p + 1];
+    // 32-bit number at position p
     const u32be = (p) => ((b[p] << 24) | (b[p + 1] << 16) | (b[p + 2] << 8) | b[p + 3]) >>> 0;
+    // l characters of text at position p
     const ascii = (p, l) => String.fromCharCode(...b.subarray(p, p + l));
     if (b[0] === 0x89 && ascii(1, 3) === 'PNG') return [u32be(16), u32be(20)];
     if (ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP') {
@@ -296,6 +327,7 @@
     return null;
   }
 
+  // Measures one image from the first 128 KB of the file. Returns [w, h] or null.
   async function probeOne(url) {
     const res = await Http.request({
       url, method: 'GET', responseType: 'arraybuffer',
@@ -321,15 +353,17 @@
   }
 
   /* ---------------- check for updates (apps only) ---------------- */
-  // Looks for a release on GitHub with a higher version tag than this app
-  // and, if there is one, links to the repo's main page.
   const REPO = 'dannyhand/album-art-getter';
+  // "v1.0.4" -> [1, 0, 4], or null if it isn't a version number.
   const ver = (t) => {
     const m = /^v?(\d+)\.(\d+)(?:\.(\d+))?/.exec(String(t || '').trim());
     return m ? [+m[1], +m[2], +(m[3] || 0)] : null;
   };
+  // true if version a is higher than version b (both from ver()).
   const newer = (a, b) => { for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]; return false; };
 
+  // Looks for a release on GitHub with a higher version tag than this app and shows the
+  // answer in `out`, with a link to the repo's main page if there is one.
   async function checkUpdates(out) {
     const label = document.getElementById('appVersion');
     const mine = ver(label && label.textContent);
@@ -382,8 +416,11 @@
 
   /* ---------------- public API used by app.js ---------------- */
   window.AAG_NATIVE = {
+    // Same as api/search.php: searches one source and returns { source, results, log, error? }.
+    // Never throws; problems come back as error.
     async search(source, mode, q, artist) {
       const lines = [];
+      // Collects this search's log lines, returned with the results
       const log = (l) => lines.push(l);
       if (mode === 'artist') { artist = q || artist; q = ''; }
       log(`search (app): source=${source} mode=${mode} q="${q}" artist="${artist}"`);
@@ -399,11 +436,14 @@
       }
     },
 
+    // Same as api/size.php: measures images, 6 at a time. Returns { sizes: { url: [w, h] or
+    // null }, log }.
     async sizes(urls) {
       const t0 = Date.now();
       const sizes = {}, log = [];
       const list = [...new Set(urls)];
       let i = 0, ok = 0;
+      // Takes the next image from the list until there are none left
       const worker = async () => {
         while (i < list.length) {
           const url = list[i++];

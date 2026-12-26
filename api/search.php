@@ -18,12 +18,14 @@ define('YTM_UA', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (
 
 // Debug log: every outgoing request and notes, returned with the JSON so the page can show it.
 $LOG = [];
+// Adds a line to the debug log.
 function logLine($msg) { global $LOG; $LOG[] = $msg; }
 
 $configFile = __DIR__ . '/config.php';
 $CONFIG = file_exists($configFile) ? require $configFile : [];
 
 ini_set('display_errors', '0');   // a PHP warning must never break the JSON
+// Reads a URL parameter as text; anything else (like ?q[]=x) becomes the default.
 function param($k, $default = '') { $v = $_GET[$k] ?? $default; return is_string($v) ? $v : $default; }
 $source = param('source');
 $mode   = param('mode', 'album');
@@ -58,6 +60,7 @@ try {
 
 /* ---------------- helpers ---------------- */
 
+// Sends the JSON response, including the debug log, and stops.
 function out($source, $results, $error = null) {
     global $LOG, $mode, $q, $artist;
     $o = ['source' => $source, 'results' => array_values($results)];
@@ -75,6 +78,9 @@ function preview($body, $len = 400) {
     return mb_substr(trim($s), 0, $len);
 }
 
+// Makes a request, writes it to the log and returns the body. $opts: headers, ua (user
+// agent), post (body; makes it a POST), secret_response (keep an error body out of the
+// log). Throws if the request fails or the status is 400 or higher.
 function http($url, $opts = []) {
     $ch = curl_init($url);
     $headers = $opts['headers'] ?? [];
@@ -109,16 +115,20 @@ function http($url, $opts = []) {
     return $body;
 }
 
+// Same as http(), but returns the decoded JSON.
 function getJson($url, $opts = []) {
     $j = json_decode(http($url, $opts), true);
     if (!is_array($j)) throw new Exception('Bad JSON from ' . parse_url($url, PHP_URL_HOST));
     return $j;
 }
 
+// One search result, in the format app.js expects. $size is the largest edge the source
+// claims, or null; $link is the album's web page.
 function item($title, $artist, $album, $thumb, $full, $size = null, $link = null) {
     return compact('title', 'artist', 'album', 'thumb', 'full', 'size', 'link');
 }
 
+// Joins the search words that aren't empty with spaces.
 function joinTerms(...$parts) {
     return trim(implode(' ', array_filter($parts, fn($p) => $p !== '')));
 }
@@ -196,6 +206,8 @@ function deezer($mode, $q, $artist, $limit) {
 /* ---------------- Spotify ---------------- */
 // Needs a Client ID/Secret (Client Credentials flow) in api/config.php.
 // Images are 640x640 max.
+// Gets an access token with the keys from config.php. It's kept in the system's temp
+// folder until it expires.
 function spotifyToken($cfg) {
     $id = $cfg['spotify_client_id'] ?? '';
     $secret = $cfg['spotify_client_secret'] ?? '';
@@ -223,6 +235,7 @@ function spotifyToken($cfg) {
     return $j['access_token'];
 }
 
+// Searches Spotify's Web API and returns the largest image of each album.
 function spotify($mode, $q, $artist, $limit, $cfg) {
     $token = spotifyToken($cfg);
     if ($mode === 'song') {
@@ -344,6 +357,8 @@ function ytmVisitorId() {
     return '';
 }
 
+// Runs one YouTube Music search and returns its result rows. $params is YouTube's code for
+// a filter (albums or songs), or null for an unfiltered search.
 function ytmSearchRows($query, $params) {
     $payload = [
         'context' => ['client' => [
@@ -378,12 +393,14 @@ function ytmSearchRows($query, $params) {
     return $rows;
 }
 
+// Counts repeated values for the log: ['a', 'a', 'b'] -> ['a x2', 'b x1'].
 function array_count_values_str($list) {
     $out = [];
     foreach (array_count_values($list) as $k => $n) $out[] = "$k x$n";
     return $out;
 }
 
+// Collects every array stored under $key, at any depth inside $node, into $found.
 function findKey($node, $key, &$found) {
     if (!is_array($node)) return;
     foreach ($node as $k => $v) {
@@ -392,6 +409,7 @@ function findKey($node, $key, &$found) {
     }
 }
 
+// Joins YouTube's list of text pieces ([{text}, ...]) into one string.
 function runsText($runs) {
     return trim(implode('', array_map(fn($r) => $r['text'] ?? '', $runs)));
 }
