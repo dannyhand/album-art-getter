@@ -11,12 +11,15 @@
   'use strict';
   const T = window.__TAURI__;
   if (!T || !T.core) return;
+  // Runs a command from src-tauri/src/main.rs, turning its error text into an Error.
   const call = (cmd, args) => T.core.invoke(cmd, args).catch((e) => {
     throw new Error(typeof e === 'string' ? e : (e && e.message) || String(e));
   });
 
   window.AAG_DESKTOP = {
+    // Makes a web request; same options and result as Capacitor's native HTTP
     http: { request: (opts) => call('http_request', { req: opts }) },
+    // Saves a cover to the save folder and returns its path
     save: (url, name) => call('save_image', { url, name }),
   };
 
@@ -46,6 +49,7 @@
   document.head.appendChild(css);
 
   // "Show folder" button in the cover viewer
+  // Adds the button that opens the save folder, next to Download
   const add = () => {
     const btns = document.querySelector('#viewer .vbtns');
     if (!btns || document.getElementById('vFolder')) return;
@@ -60,6 +64,7 @@
 
   // Save folder setting at the bottom of the window:
   //   Saving covers to: C:\Users\me\Pictures\Album Art · Change · Use default
+  // Adds the save folder row to the footer
   const addSaveFolder = () => {
     const foot = document.querySelector('footer');
     if (!foot || document.getElementById('saveDir')) return;
@@ -70,6 +75,7 @@
     const path = document.createElement('a');
     path.href = '#';
     path.title = 'Open this folder';
+    // A link in this row; title is its tooltip
     const link = (text, title) => {
       const a = document.createElement('a');
       a.href = '#';
@@ -79,7 +85,9 @@
     };
     const change = link('Change', 'Choose another folder');
     const reset = link('Use default', 'Go back to Pictures/Album Art');
+    // The dot between links
     const sep = () => document.createTextNode(' · ');
+    // Shows the current folder, and Use default only when another one is chosen
     const show = (info) => {
       path.textContent = info.path;
       reset.hidden = info.is_default;
@@ -87,6 +95,7 @@
     };
     const resetSep = document.createElement('span');
     resetSep.textContent = ' · ';
+    // Shows an error where the folder path goes
     const err = (e) => { path.textContent = 'Error: ' + e.message; };
     path.addEventListener('click', (e) => { e.preventDefault(); call('open_save_folder').catch(err); });
     change.addEventListener('click', (e) => { e.preventDefault(); call('choose_save_dir').then(show, err); });
@@ -98,6 +107,7 @@
   };
 
   // setTimeout: after app/native.js adds Check for updates, so this row is last
+  // Adds both once the page has loaded.
   const ready = () => { add(); setTimeout(addSaveFolder, 0); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready);
   else ready();

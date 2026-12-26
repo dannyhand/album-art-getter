@@ -23,13 +23,13 @@ Or available as a website to be served from a server (Tested with apache2)
 
 | Source | How | Max size | Key needed |
 |---|---|---|---|
-| Apple Music | iTunes Search API | often 1400–3000px | no |
+| Apple Music | iTunes Search API | often 1400–3000px, some 4000px | no |
 | YouTube Music | the site's internal search endpoint (unofficial) | requested at 1200px | no |
 | Spotify (disabled) | Web API, Client Credentials | 640px | yes, plus Premium |
-| Deezer | public API | 1000px | no |
+| Deezer | public API | 1900px | no |
 | Amazon (beta) | scrapes the search page | varies | no, often blocked |
 
-The browser loads each full-size image and shows its **real** size on the card. Use
+Each card shows the image's **real** size, read from the start of the file. Use
 **Min size** (600 / 1000 / 1400) to hide anything smaller.
 
 Modes:

@@ -6,24 +6,31 @@
  *                   &mode=album|song|artist
  *                   &q=<title or artist>&artist=<optional artist>
  *
- * Returns JSON: { source, results: [ {title, artist, album, thumb, full, size, link} ], error? }
+ * Returns JSON: { source, results: [ {title, artist, album, thumb, full, size, link, max?} ], error? }
  *   size = claimed max edge in px if the source says so, otherwise null
- *          (the browser measures the real size anyway).
+ *          (the real size is measured anyway).
+ *   max  = Apple only: used in place of full if full turns out to be 3000px, see apple().
  */
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
-define('YTM_UA', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36');
+// Sent to YouTube Music and Amazon, which answer differently to unknown browsers
+define('BROWSER_UA', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36');
+
+// Results to ask for when some will be left out (songs sharing a cover, other artists)
+const FETCH = 50;
 
 // Debug log: every outgoing request and notes, returned with the JSON so the page can show it.
 $LOG = [];
+// Adds a line to the debug log.
 function logLine($msg) { global $LOG; $LOG[] = $msg; }
 
 $configFile = __DIR__ . '/config.php';
 $CONFIG = file_exists($configFile) ? require $configFile : [];
 
 ini_set('display_errors', '0');   // a PHP warning must never break the JSON
+// Reads a URL parameter as text; anything else (like ?q[]=x) becomes the default.
 function param($k, $default = '') { $v = $_GET[$k] ?? $default; return is_string($v) ? $v : $default; }
 $source = param('source');
 $mode   = param('mode', 'album');
@@ -58,6 +65,7 @@ try {
 
 /* ---------------- helpers ---------------- */
 
+// Sends the JSON response, including the debug log, and stops.
 function out($source, $results, $error = null) {
     global $LOG, $mode, $q, $artist;
     $o = ['source' => $source, 'results' => array_values($results)];
@@ -75,10 +83,17 @@ function preview($body, $len = 400) {
     return mb_substr(trim($s), 0, $len);
 }
 
+// Makes a request, writes it to the log and returns the body. $opts: headers, ua (user
+// agent), post (body; makes it a POST), secret_response (keep an error body out of the
+// log). Throws if the request fails or the status is 400 or higher.
+// One curl handle is reused, so a second request to the same site skips the connection setup.
 function http($url, $opts = []) {
-    $ch = curl_init($url);
+    static $ch = null;
+    if ($ch) curl_reset($ch);
+    else $ch = curl_init();
     $headers = $opts['headers'] ?? [];
     curl_setopt_array($ch, [
+        CURLOPT_URL            => $url,
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_FOLLOWLOCATION => true,
         CURLOPT_MAXREDIRS      => 3,
@@ -95,7 +110,6 @@ function http($url, $opts = []) {
     $body = curl_exec($ch);
     $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $err  = curl_error($ch);
-    curl_close($ch);
     $ms = round((microtime(true) - $t0) * 1000);
     $method = isset($opts['post']) ? 'POST' : 'GET';
     $bytes = $body === false ? 0 : strlen($body);
@@ -109,28 +123,42 @@ function http($url, $opts = []) {
     return $body;
 }
 
+// Same as http(), but returns the decoded JSON.
 function getJson($url, $opts = []) {
     $j = json_decode(http($url, $opts), true);
     if (!is_array($j)) throw new Exception('Bad JSON from ' . parse_url($url, PHP_URL_HOST));
     return $j;
 }
 
+// One search result, in the format app.js expects. $size is the largest edge the source
+// claims, or null; $link is the album's web page.
 function item($title, $artist, $album, $thumb, $full, $size = null, $link = null) {
     return compact('title', 'artist', 'album', 'thumb', 'full', 'size', 'link');
 }
 
+// Songs from the same album share its cover: keeps the first result for each cover, up to $limit.
+function uniqueCovers($items, $limit) {
+    $byCover = [];
+    foreach ($items as $it) $byCover[$it['full']] ??= $it;
+    return array_slice(array_values($byCover), 0, $limit);
+}
+
+// Joins the search words that aren't empty with spaces.
 function joinTerms(...$parts) {
     return trim(implode(' ', array_filter($parts, fn($p) => $p !== '')));
 }
 
 /* ---------------- Apple Music / iTunes ---------------- */
-// Free, no key. artworkUrl100 ends in /100x100bb.jpg - swap the size.
-// mzstatic serves up to the original upload size (often 1400-3000px).
+// Free, no key. artworkUrl100 ends in /100x100bb.jpg - swap the size. Apple sends that size
+// or the original, whichever is smaller. Originals are often 1400-3000px, some 4000px. The
+// 3000px version is measured because Apple usually has it ready; `max` is the same cover with
+// a higher limit, for the ones that turn out to be 3000px.
 function apple($mode, $q, $artist, $limit) {
     $params = ['media' => 'music', 'limit' => $limit, 'country' => 'US'];
     if ($mode === 'song') {
         $params['entity'] = 'song';
         $params['term'] = joinTerms($q, $artist);
+        $params['limit'] = FETCH;
     } elseif ($mode === 'artist') {
         $params['entity'] = 'album';
         $params['attribute'] = 'artistTerm';
@@ -145,7 +173,7 @@ function apple($mode, $q, $artist, $limit) {
     foreach ($j['results'] ?? [] as $r) {
         if (empty($r['artworkUrl100'])) continue;
         $base = $r['artworkUrl100'];
-        $out[] = item(
+        $it = item(
             $mode === 'song' ? ($r['trackName'] ?? '') : ($r['collectionName'] ?? ''),
             $r['artistName'] ?? '',
             $r['collectionName'] ?? '',
@@ -154,24 +182,55 @@ function apple($mode, $q, $artist, $limit) {
             null,
             $r['collectionViewUrl'] ?? ($r['trackViewUrl'] ?? null)
         );
+        $it['max'] = str_replace('/3000x3000bb.jpg', '/6000x6000bb.jpg', $it['full']);
+        $out[] = $it;
     }
-    return $out;
+    return $mode === 'song' ? uniqueCovers($out, $limit) : $out;
 }
 
 /* ---------------- Deezer (bonus) ---------------- */
-// Free, no key. cover_xl is 1000x1000.
+// Deezer's largest listed cover (cover_xl) is 1000px, but the same address with 1900x1900 gives
+// up to 1900px, or the original if that's smaller.
+function deezerFull($cover) {
+    return str_replace('/1000x1000-', '/1900x1900-', $cover);
+}
+
+// A name in a form that's easy to compare: lowercase letters and digits only, no accents, no
+// "The", and "!" and "$" read as letters. "Björk" -> "bjork", "P!nk" -> "pink"
+function plainName($s) {
+    $s = preg_replace('/&([a-z]{1,2})(?:acute|caron|cedil|circ|grave|lig|ring|slash|tilde|uml);/i', '$1', htmlentities((string)$s));
+    $s = preg_replace('/^the\s+/', '', mb_strtolower(html_entity_decode($s)));
+    $s = str_replace('$', 's', preg_replace('/!(?=\p{L})/u', 'i', $s));
+    return preg_replace('/[^\p{L}\p{N}]/u', '', $s);
+}
+
+// Keeps the results by the artist that was typed: exact names first, then names that contain
+// it. If there are none (maybe it was misspelled), keeps everything. Same as app/native.js.
+function byArtist($items, $artist) {
+    $want = plainName($artist);
+    if ($want === '') return $items;
+    $exact = $close = [];
+    foreach ($items as $it) {
+        $name = plainName($it['artist']);
+        if ($name === $want) $exact[] = $it;
+        elseif (strpos($name, $want) !== false) $close[] = $it;
+    }
+    return array_merge($exact, $close) ?: $items;
+}
+
+// Free, no key. Its exact search (album:"..." artist:"...") misses some albums, so this does a
+// plain one and keeps the right artist. Artist mode looks up the artist, then lists their albums.
 function deezer($mode, $q, $artist, $limit) {
     if ($mode === 'song') {
-        $query = $artist !== '' ? "track:\"$q\" artist:\"$artist\"" : $q;
-        $j = getJson('https://api.deezer.com/search/track?' . http_build_query(['q' => $query, 'limit' => $limit]));
+        $j = getJson('https://api.deezer.com/search/track?' . http_build_query(['q' => joinTerms($q, $artist), 'limit' => FETCH]));
         $out = [];
         foreach ($j['data'] ?? [] as $r) {
             $al = $r['album'] ?? [];
             if (empty($al['cover_xl'])) continue;
             $out[] = item($r['title'] ?? '', $r['artist']['name'] ?? '', $al['title'] ?? '',
-                $al['cover_big'] ?? $al['cover_xl'], $al['cover_xl'], 1000, $r['link'] ?? null);
+                $al['cover_big'] ?? $al['cover_xl'], deezerFull($al['cover_xl']), 1900, $r['link'] ?? null);
         }
-        return $out;
+        return uniqueCovers(byArtist($out, $artist), $limit);
     }
     if ($mode === 'artist') {
         $a = getJson('https://api.deezer.com/search/artist?' . http_build_query(['q' => $artist, 'limit' => 1]));
@@ -180,22 +239,23 @@ function deezer($mode, $q, $artist, $limit) {
         $j = getJson('https://api.deezer.com/artist/' . intval($first['id']) . '/albums?limit=25');
         $artistName = $first['name'] ?? $artist;
     } else {
-        $query = $artist !== '' ? "album:\"$q\" artist:\"$artist\"" : $q;
-        $j = getJson('https://api.deezer.com/search/album?' . http_build_query(['q' => $query, 'limit' => $limit]));
+        $j = getJson('https://api.deezer.com/search/album?' . http_build_query(['q' => joinTerms($q, $artist), 'limit' => FETCH]));
         $artistName = null;
     }
     $out = [];
     foreach ($j['data'] ?? [] as $r) {
         if (empty($r['cover_xl'])) continue;
         $out[] = item($r['title'] ?? '', $artistName ?? ($r['artist']['name'] ?? ''), $r['title'] ?? '',
-            $r['cover_big'] ?? $r['cover_xl'], $r['cover_xl'], 1000, $r['link'] ?? null);
+            $r['cover_big'] ?? $r['cover_xl'], deezerFull($r['cover_xl']), 1900, $r['link'] ?? null);
     }
-    return $out;
+    return $mode === 'artist' ? $out : array_slice(byArtist($out, $artist), 0, $limit);
 }
 
 /* ---------------- Spotify ---------------- */
 // Needs a Client ID/Secret (Client Credentials flow) in api/config.php.
 // Images are 640x640 max.
+// Gets an access token with the keys from config.php. It's kept in the system's temp
+// folder until it expires.
 function spotifyToken($cfg) {
     $id = $cfg['spotify_client_id'] ?? '';
     $secret = $cfg['spotify_client_secret'] ?? '';
@@ -223,6 +283,7 @@ function spotifyToken($cfg) {
     return $j['access_token'];
 }
 
+// Searches Spotify's Web API and returns the largest image of each album.
 function spotify($mode, $q, $artist, $limit, $cfg) {
     $token = spotifyToken($cfg);
     if ($mode === 'song') {
@@ -331,7 +392,7 @@ function ytmVisitorId() {
         return trim(file_get_contents($cache));
     }
     try {
-        $html = http('https://music.youtube.com/', ['ua' => YTM_UA, 'headers' => ['Accept-Language: en-US,en;q=0.9']]);
+        $html = http('https://music.youtube.com/', ['ua' => BROWSER_UA, 'headers' => ['Accept-Language: en-US,en;q=0.9']]);
         if (preg_match('/"VISITOR_DATA":"([^"]+)"/', $html, $m)) {
             @file_put_contents($cache, $m[1], LOCK_EX);
             logLine('ytmusic: got new visitor id');
@@ -344,6 +405,8 @@ function ytmVisitorId() {
     return '';
 }
 
+// Runs one YouTube Music search and returns its result rows. $params is YouTube's code for
+// a filter (albums or songs), or null for an unfiltered search.
 function ytmSearchRows($query, $params) {
     $payload = [
         'context' => ['client' => [
@@ -364,7 +427,7 @@ function ytmSearchRows($query, $params) {
     $vid = ytmVisitorId();
     if ($vid !== '') $headers[] = "X-Goog-Visitor-Id: $vid";
     $j = json_decode(http('https://music.youtube.com/youtubei/v1/search?prettyPrint=false', [
-        'post' => json_encode($payload), 'ua' => YTM_UA, 'headers' => $headers,
+        'post' => json_encode($payload), 'ua' => BROWSER_UA, 'headers' => $headers,
     ]), true);
     if (!is_array($j)) throw new Exception('YouTube Music returned no data');
     $rows = [];
@@ -378,12 +441,14 @@ function ytmSearchRows($query, $params) {
     return $rows;
 }
 
+// Counts repeated values for the log: ['a', 'a', 'b'] -> ['a x2', 'b x1'].
 function array_count_values_str($list) {
     $out = [];
     foreach (array_count_values($list) as $k => $n) $out[] = "$k x$n";
     return $out;
 }
 
+// Collects every array stored under $key, at any depth inside $node, into $found.
 function findKey($node, $key, &$found) {
     if (!is_array($node)) return;
     foreach ($node as $k => $v) {
@@ -392,6 +457,7 @@ function findKey($node, $key, &$found) {
     }
 }
 
+// Joins YouTube's list of text pieces ([{text}, ...]) into one string.
 function runsText($runs) {
     return trim(implode('', array_map(fn($r) => $r['text'] ?? '', $runs)));
 }
@@ -403,28 +469,36 @@ function runsText($runs) {
 function amazon($mode, $q, $artist, $limit) {
     $query = $mode === 'artist' ? "$artist album" : joinTerms($q, $artist);
     $html = http('https://www.amazon.com/s?' . http_build_query(['k' => $query, 'i' => 'popular']), [
-        'ua' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+        'ua' => BROWSER_UA,
         'headers' => ['Accept-Language: en-US,en;q=0.9', 'Accept: text/html'],
     ]);
     logLine('amazon: page title: ' . (preg_match('#<title>(.*?)</title>#is', $html, $tm) ? preview($tm[1], 120) : '(none)'));
     if (stripos($html, 'captcha') !== false && stripos($html, 's-image') === false) {
         throw new Exception('Amazon blocked the request (captcha)');
     }
-    preg_match_all('#<img[^>]+class="s-image"[^>]*>#i', $html, $m);
+    // Each result is its own block; the artist is in a "by <name>" line, which isn't always
+    // there, so fall back to the artist that was searched for. Same as app/native.js.
+    preg_match_all('#<div\b[^>]*data-component-type="s-search-result"[^>]*>#', $html, $m, PREG_OFFSET_CAPTURE);
+    $starts = array_column($m[0], 1);
     $out = [];
     $seen = [];
-    foreach ($m[0] as $tag) {
-        if (!preg_match('#src="([^"]+)"#', $tag, $s)) continue;
-        $src = html_entity_decode($s[1]);
-        preg_match('#alt="([^"]*)"#', $tag, $a);
-        $alt = html_entity_decode($a[1] ?? '', ENT_QUOTES);
-        $orig = preg_replace('#\._[^/]*_(\.(jpg|png))$#i', '$1', $src);
+    $found = 0;
+    foreach ($starts as $k => $start) {
+        $block = substr($html, $start, ($starts[$k + 1] ?? strlen($html)) - $start);
+        if (!preg_match('#<img[^>]+class="s-image"[^>]*>#i', $block, $tag)) continue;
+        if (!preg_match('#src="([^"]+)"#', $tag[0], $src)) continue;
+        $orig = preg_replace('#\._[^/]*_(\.(jpg|png))$#i', '$1', html_entity_decode($src[1]));
         if (isset($seen[$orig])) continue;
         $seen[$orig] = 1;
-        $thumb = preg_replace('#(\.(jpg|png))$#i', '._SL600_$1', $orig);
-        $out[] = item($alt, '', '', $thumb, $orig, null, null);
+        $alt = preg_match('#alt="([^"]*)"#', $tag[0], $a) ? html_entity_decode($a[1], ENT_QUOTES) : '';
+        $by = preg_match('#<span[^>]*>\s*by\s*</span>\s*(?:<[^>]+>\s*)*([^<]{1,120})<#i', $block, $b) ? trim(html_entity_decode($b[1], ENT_QUOTES)) : '';
+        if ($by !== '') $found++;
+        $asin = preg_match('#data-asin="([A-Z0-9]{10})"#', $block, $d) ? $d[1] : null;
+        $out[] = item($alt, $by !== '' ? $by : $artist, '', preg_replace('#(\.(jpg|png))$#i', '._SL600_$1', $orig),
+            $orig, null, $asin ? "https://www.amazon.com/dp/$asin" : null);
         if (count($out) >= $limit) break;
     }
+    logLine('amazon: ' . count($starts) . " result blocks, artist found on $found of " . count($out));
     if (!$out) throw new Exception('No results (Amazon may have changed its page)');
     return $out;
 }

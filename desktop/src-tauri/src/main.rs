@@ -26,8 +26,6 @@ use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
-const USER_AGENT: &str = concat!("AlbumArtGetter/", env!("CARGO_PKG_VERSION"), " (desktop)");
-
 /// Same fields as Capacitor's HttpOptions, so app/native.js works unchanged.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -45,6 +43,7 @@ struct HttpReq {
     max_bytes: Option<usize>,
 }
 
+/// Same fields as Capacitor's HttpResponse. `data` is text, or base64 for "arraybuffer".
 #[derive(Serialize)]
 struct HttpRes {
     status: u16,
@@ -77,6 +76,7 @@ fn net_error(e: reqwest::Error) -> String {
     }
 }
 
+/// Parses a URL and only allows http and https, so nothing local (file:) can be opened.
 fn check_url(url: &str) -> Result<reqwest::Url, String> {
     let u = reqwest::Url::parse(url).map_err(|e| format!("Bad URL: {e}"))?;
     match u.scheme() {
@@ -85,6 +85,8 @@ fn check_url(url: &str) -> Result<reqwest::Url, String> {
     }
 }
 
+/// Makes a web request for app/native.js, without the browser's CORS limits. A status like
+/// 404 is a normal result; only a request that couldn't be made is an error.
 #[tauri::command]
 async fn http_request(client: State<'_, reqwest::Client>, req: HttpReq) -> Result<HttpRes, String> {
     let url = check_url(&req.url)?;
@@ -176,6 +178,7 @@ fn settings_file(app: &tauri::AppHandle) -> Option<PathBuf> {
     app.path().app_config_dir().ok().map(|d| d.join("settings.json"))
 }
 
+/// The save folder picked with "Change", or None if there isn't one.
 fn chosen_save_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
     let text = std::fs::read_to_string(settings_file(app)?).ok()?;
     let v: Value = serde_json::from_str(&text).ok()?;
@@ -183,6 +186,7 @@ fn chosen_save_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
     (!dir.is_empty()).then(|| PathBuf::from(dir))
 }
 
+/// Remembers the save folder; None goes back to the default.
 fn store_save_dir(app: &tauri::AppHandle, dir: Option<&std::path::Path>) -> Result<(), String> {
     let file = settings_file(app).ok_or("No settings folder")?;
     if let Some(parent) = file.parent() {
@@ -192,6 +196,7 @@ fn store_save_dir(app: &tauri::AppHandle, dir: Option<&std::path::Path>) -> Resu
     std::fs::write(&file, serde_json::to_vec_pretty(&v).unwrap()).map_err(|e| e.to_string())
 }
 
+/// The folder covers are saved to: the chosen one, or the default.
 fn save_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     match chosen_save_dir(app) {
         Some(dir) => Ok(dir),
@@ -199,12 +204,14 @@ fn save_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     }
 }
 
+/// The save folder, as sent to desktop/shim.js.
 #[derive(Serialize)]
 struct SaveDirInfo {
     path: String,
     is_default: bool,
 }
 
+/// The current save folder and whether it's the default.
 fn save_dir_info(app: &tauri::AppHandle) -> Result<SaveDirInfo, String> {
     Ok(SaveDirInfo {
         path: save_dir(app)?.display().to_string(),
@@ -304,17 +311,21 @@ fn open_save_folder(app: tauri::AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Starts the app: one shared HTTP client, the plugins, and the commands above.
 fn main() {
-    let client = reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .connect_timeout(Duration::from_secs(12))
-        .build()
-        .expect("HTTP client");
-
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .manage(client)
+        .setup(|app| {
+            // The app's version comes from version.json at build time (not from Cargo.toml)
+            let version = &app.package_info().version;
+            let client = reqwest::Client::builder()
+                .user_agent(format!("AlbumArtGetter/{version} (desktop)"))
+                .connect_timeout(Duration::from_secs(12))
+                .build()?;
+            app.manage(client);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             http_request,
             save_image,
@@ -332,6 +343,7 @@ fn main() {
 mod tests {
     use super::{clean_name, net_error};
 
+    /// Being offline gives a readable message, not a raw network error.
     #[test]
     fn offline_message() {
         // Nothing listens on port 9 here, like a source that can't be reached.
@@ -339,6 +351,7 @@ mod tests {
         assert_eq!(net_error(err), "Can't connect to 127.0.0.1 (no internet, or the site is down)");
     }
 
+    /// Saved filenames are valid on every OS, and accents and emoji are kept.
     #[test]
     fn names() {
         assert_eq!(clean_name("AC/DC - Back in Black"), "AC-DC - Back in Black");
