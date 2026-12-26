@@ -18,8 +18,8 @@ header('Cache-Control: no-store');
 // Sent to YouTube Music and Amazon, which answer differently to unknown browsers
 define('BROWSER_UA', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36');
 
-// Songs to ask for in song mode: many share an album cover, so this is more than are shown
-const SONG_FETCH = 50;
+// Results to ask for when some will be left out (songs sharing a cover, other artists)
+const FETCH = 50;
 
 // Debug log: every outgoing request and notes, returned with the JSON so the page can show it.
 $LOG = [];
@@ -158,7 +158,7 @@ function apple($mode, $q, $artist, $limit) {
     if ($mode === 'song') {
         $params['entity'] = 'song';
         $params['term'] = joinTerms($q, $artist);
-        $params['limit'] = SONG_FETCH;
+        $params['limit'] = FETCH;
     } elseif ($mode === 'artist') {
         $params['entity'] = 'album';
         $params['attribute'] = 'artistTerm';
@@ -195,11 +195,34 @@ function deezerFull($cover) {
     return str_replace('/1000x1000-', '/1900x1900-', $cover);
 }
 
-// Free, no key.
+// A name in a form that's easy to compare: lowercase letters and digits only, no accents, no
+// "The", and "!" and "$" read as letters. "Björk" -> "bjork", "P!nk" -> "pink"
+function plainName($s) {
+    $s = preg_replace('/&([a-z]{1,2})(?:acute|caron|cedil|circ|grave|lig|ring|slash|tilde|uml);/i', '$1', htmlentities((string)$s));
+    $s = preg_replace('/^the\s+/', '', mb_strtolower(html_entity_decode($s)));
+    $s = str_replace('$', 's', preg_replace('/!(?=\p{L})/u', 'i', $s));
+    return preg_replace('/[^\p{L}\p{N}]/u', '', $s);
+}
+
+// Keeps the results by the artist that was typed: exact names first, then names that contain
+// it. If there are none (maybe it was misspelled), keeps everything. Same as app/native.js.
+function byArtist($items, $artist) {
+    $want = plainName($artist);
+    if ($want === '') return $items;
+    $exact = $close = [];
+    foreach ($items as $it) {
+        $name = plainName($it['artist']);
+        if ($name === $want) $exact[] = $it;
+        elseif (strpos($name, $want) !== false) $close[] = $it;
+    }
+    return array_merge($exact, $close) ?: $items;
+}
+
+// Free, no key. Its exact search (album:"..." artist:"...") misses some albums, so this does a
+// plain one and keeps the right artist. Artist mode looks up the artist, then lists their albums.
 function deezer($mode, $q, $artist, $limit) {
     if ($mode === 'song') {
-        $query = $artist !== '' ? "track:\"$q\" artist:\"$artist\"" : $q;
-        $j = getJson('https://api.deezer.com/search/track?' . http_build_query(['q' => $query, 'limit' => SONG_FETCH]));
+        $j = getJson('https://api.deezer.com/search/track?' . http_build_query(['q' => joinTerms($q, $artist), 'limit' => FETCH]));
         $out = [];
         foreach ($j['data'] ?? [] as $r) {
             $al = $r['album'] ?? [];
@@ -207,7 +230,7 @@ function deezer($mode, $q, $artist, $limit) {
             $out[] = item($r['title'] ?? '', $r['artist']['name'] ?? '', $al['title'] ?? '',
                 $al['cover_big'] ?? $al['cover_xl'], deezerFull($al['cover_xl']), 1900, $r['link'] ?? null);
         }
-        return uniqueCovers($out, $limit);
+        return uniqueCovers(byArtist($out, $artist), $limit);
     }
     if ($mode === 'artist') {
         $a = getJson('https://api.deezer.com/search/artist?' . http_build_query(['q' => $artist, 'limit' => 1]));
@@ -216,8 +239,7 @@ function deezer($mode, $q, $artist, $limit) {
         $j = getJson('https://api.deezer.com/artist/' . intval($first['id']) . '/albums?limit=25');
         $artistName = $first['name'] ?? $artist;
     } else {
-        $query = $artist !== '' ? "album:\"$q\" artist:\"$artist\"" : $q;
-        $j = getJson('https://api.deezer.com/search/album?' . http_build_query(['q' => $query, 'limit' => $limit]));
+        $j = getJson('https://api.deezer.com/search/album?' . http_build_query(['q' => joinTerms($q, $artist), 'limit' => FETCH]));
         $artistName = null;
     }
     $out = [];
@@ -226,7 +248,7 @@ function deezer($mode, $q, $artist, $limit) {
         $out[] = item($r['title'] ?? '', $artistName ?? ($r['artist']['name'] ?? ''), $r['title'] ?? '',
             $r['cover_big'] ?? $r['cover_xl'], deezerFull($r['cover_xl']), 1900, $r['link'] ?? null);
     }
-    return $out;
+    return $mode === 'artist' ? $out : array_slice(byArtist($out, $artist), 0, $limit);
 }
 
 /* ---------------- Spotify ---------------- */

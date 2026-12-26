@@ -22,8 +22,8 @@
 
   const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
   const LIMIT = 12;
-  // Songs to ask for in song mode: many share an album cover, so this is more than are shown
-  const SONG_FETCH = 50;
+  // Results to ask for when some will be left out (songs sharing a cover, other artists)
+  const FETCH = 50;
 
   /* ---------------- HTTP helpers ---------------- */
 
@@ -94,7 +94,7 @@
   // be 3000px.
   async function apple(log, mode, q, artist) {
     const p = { media: 'music', limit: LIMIT, country: 'US' };
-    if (mode === 'song') { p.entity = 'song'; p.term = join(q, artist); p.limit = SONG_FETCH; }
+    if (mode === 'song') { p.entity = 'song'; p.term = join(q, artist); p.limit = FETCH; }
     else if (mode === 'artist') { p.entity = 'album'; p.attribute = 'artistTerm'; p.term = artist; p.limit = 25; }
     else { p.entity = 'album'; p.term = join(q, artist); }
     const j = await getJson(log, 'https://itunes.apple.com/search?' + qs(p));
@@ -114,15 +114,30 @@
   // gives up to 1900px, or the original if that's smaller.
   const deezerFull = (cover) => cover.replace('/1000x1000-', '/1900x1900-');
 
-  // Searches Deezer's public API (no key). Artist mode looks up the artist first, then lists
+  // A name in a form that's easy to compare: lowercase letters and digits only, no accents,
+  // no "The", and "!" and "$" read as letters. "Björk" -> "bjork", "P!nk" -> "pink"
+  const plain = (s) => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/^the\s+/, '').replace(/!(?=\p{L})/gu, 'i').replace(/\$/g, 's').replace(/[^\p{L}\p{N}]/gu, '');
+
+  // Keeps the results by the artist that was typed: exact names first, then names that contain
+  // it. If there are none (maybe it was misspelled), keeps everything.
+  function byArtist(items, artist) {
+    const want = plain(artist);
+    if (!want) return items;
+    const exact = items.filter((it) => plain(it.artist) === want);
+    const close = items.filter((it) => plain(it.artist) !== want && plain(it.artist).includes(want));
+    return exact.length || close.length ? [...exact, ...close] : items;
+  }
+
+  // Searches Deezer's public API (no key). Its exact search (album:"..." artist:"...") misses
+  // some albums, so this does a plain one and keeps the right artist. Artist mode looks up the artist first, then lists
   // their albums.
   async function deezer(log, mode, q, artist) {
     if (mode === 'song') {
-      const query = artist ? `track:"${q}" artist:"${artist}"` : q;
-      const j = await getJson(log, 'https://api.deezer.com/search/track?' + qs({ q: query, limit: SONG_FETCH }));
-      return uniqueCovers((j.data || []).filter((r) => r.album && r.album.cover_xl).map((r) =>
+      const j = await getJson(log, 'https://api.deezer.com/search/track?' + qs({ q: join(q, artist), limit: FETCH }));
+      return uniqueCovers(byArtist((j.data || []).filter((r) => r.album && r.album.cover_xl).map((r) =>
         item(r.title || '', (r.artist || {}).name || '', r.album.title || '',
-          r.album.cover_big || r.album.cover_xl, deezerFull(r.album.cover_xl), 1900, r.link || null)));
+          r.album.cover_big || r.album.cover_xl, deezerFull(r.album.cover_xl), 1900, r.link || null)), artist));
     }
     let j, artistName = null;
     if (mode === 'artist') {
@@ -132,12 +147,12 @@
       artistName = first.name || artist;
       j = await getJson(log, `https://api.deezer.com/artist/${parseInt(first.id, 10)}/albums?limit=25`);
     } else {
-      const query = artist ? `album:"${q}" artist:"${artist}"` : q;
-      j = await getJson(log, 'https://api.deezer.com/search/album?' + qs({ q: query, limit: LIMIT }));
+      j = await getJson(log, 'https://api.deezer.com/search/album?' + qs({ q: join(q, artist), limit: FETCH }));
     }
-    return (j.data || []).filter((r) => r.cover_xl).map((r) =>
+    const out = (j.data || []).filter((r) => r.cover_xl).map((r) =>
       item(r.title || '', artistName || (r.artist || {}).name || '', r.title || '',
         r.cover_big || r.cover_xl, deezerFull(r.cover_xl), 1900, r.link || null));
+    return mode === 'artist' ? out : byArtist(out, artist).slice(0, LIMIT);
   }
 
   /* ---------------- YouTube Music ---------------- */
