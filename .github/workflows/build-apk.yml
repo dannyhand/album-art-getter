@@ -96,8 +96,7 @@ jobs:
           python-version: '3.12'
 
       # Writes every launcher icon Android uses (legacy + adaptive) straight
-      # from icons/icon-512.png (rs/icons/icon-512.png for Scape Text),
-      # replacing all of Capacitor's default icons.
+      # from icons/icon-512.png, replacing all of Capacitor's default icons.
       - name: Generate app icons
         working-directory: cap-build/android/app/src/main/res
         run: |
@@ -321,11 +320,13 @@ jobs:
       - name: Make server zip
         run: |
           mkdir -p stage/albumart out
-          cp -r index.html app.js style.css .htaccess api LICENSE README.md stage/albumart/
+          cp -r index.html app.js style.css icons .htaccess api LICENSE README.md stage/albumart/
           rm -f stage/albumart/api/config.php
           # Header label shows the version from version.json
           sed -i -E "s#(id=\"appVersion\">)[^<]*#\1v$VERSION#" stage/albumart/index.html
-          grep -n 'appVersion' stage/albumart/index.html
+          # app.js?v=... and style.css?v=... change with every release, so browsers load the new files
+          sed -i -E "s#\?v=[0-9.]+#?v=$VERSION#g" stage/albumart/index.html
+          grep -n -e 'appVersion' -e '?v=' stage/albumart/index.html
           (cd stage && zip -r -X "../out/album-art-getter-v$VERSION-server.zip" albumart)
           unzip -l "out/album-art-getter-v$VERSION-server.zip"
 

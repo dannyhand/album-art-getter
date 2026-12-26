@@ -26,8 +26,6 @@ use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
-const USER_AGENT: &str = concat!("AlbumArtGetter/", env!("CARGO_PKG_VERSION"), " (desktop)");
-
 /// Same fields as Capacitor's HttpOptions, so app/native.js works unchanged.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -315,16 +313,19 @@ fn open_save_folder(app: tauri::AppHandle) -> Result<(), String> {
 
 /// Starts the app: one shared HTTP client, the plugins, and the commands above.
 fn main() {
-    let client = reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .connect_timeout(Duration::from_secs(12))
-        .build()
-        .expect("HTTP client");
-
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .manage(client)
+        .setup(|app| {
+            // The app's version comes from version.json at build time (not from Cargo.toml)
+            let version = &app.package_info().version;
+            let client = reqwest::Client::builder()
+                .user_agent(format!("AlbumArtGetter/{version} (desktop)"))
+                .connect_timeout(Duration::from_secs(12))
+                .build()?;
+            app.manage(client);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             http_request,
             save_image,
