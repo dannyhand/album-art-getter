@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>Album Art Getter</title>
+  <!-- The app icon: a record sleeve with a picture on it, and the record behind it.
+       It fills the whole square, and everything that matters is inside a circle of
+       470 around the middle, so phones can cut it to any shape.
+       After a change, run tools/claude/make-icons.py to remake the PNGs. -->
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff7a5c"/>
+      <stop offset=".55" stop-color="#ff4d6d"/>
+      <stop offset="1" stop-color="#d93a86"/>
+    </linearGradient>
+    <linearGradient id="vinyl" x2="1" y2="1">
+      <stop offset="0" stop-color="#626a7d"/>
+      <stop offset="1" stop-color="#3a3f4c"/>
+    </linearGradient>
+    <linearGradient id="shade">
+      <stop offset="0" stop-opacity=".55"/>
+      <stop offset="1" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="sleeve"><rect x="123" y="247" width="530" height="530" rx="42"/></clipPath>
+    <clipPath id="disc"><circle cx="676" cy="512" r="234"/></clipPath>
+  </defs>
+
+  <rect id="background" width="1024" height="1024" fill="#121418"/>
+
+  <g id="record">
+    <circle cx="676" cy="512" r="234" fill="url(#vinyl)"/>
+    <g fill="none" stroke="#121418" stroke-opacity=".5" stroke-width="5">
+      <circle cx="676" cy="512" r="210"/>
+      <circle cx="676" cy="512" r="185"/>
+      <circle cx="676" cy="512" r="160"/>
+      <circle cx="676" cy="512" r="135"/>
+    </g>
+    <path d="M676 512L756 299A228 228 0 0 1 859 376Z" fill="#fff" fill-opacity=".16"/>
+    <circle cx="676" cy="512" r="86" fill="#ffb199"/>
+    <circle cx="676" cy="512" r="15" fill="#121418"/>
+    <rect x="653" y="247" width="56" height="530" fill="url(#shade)" clip-path="url(#disc)"/>
+  </g>
+
+  <g id="cover" clip-path="url(#sleeve)">
+    <rect x="123" y="247" width="530" height="530" fill="url(#sky)"/>
+    <circle cx="388" cy="502" r="168" fill="#ffc48f" fill-opacity=".5"/>
+    <path d="M123 622L226 534Q255 510 284 538L470 720V777H123Z" fill="#a32c8c"/>
+    <path d="M123 754L238 690Q282 667 322 700L366 736L512 600Q541 574 570 600L653 674V777H123Z" fill="#6f1f78"/>
+  </g>
+
+  <path id="arrow" d="M388 330V572M270 454L388 572L506 454" fill="none" stroke="#fff" stroke-width="58" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

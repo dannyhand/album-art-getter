@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="icons/icon-512.png" width="128" height="128" alt="Album Art Getter App Icon">
+  <img src="desktop/src-tauri/icons/128x128@2x.png" width="128" height="128" alt="Album Art Getter App Icon">
 </p>
 
 <h1 align="center">Album Art Getter</h1>
@@ -127,7 +127,7 @@ made without a tag from **Actions → Build Android, desktop and server → Run 
 If a desktop build fails, the release still gets the Android app and server zip.
 
 - Raise `versionCode` in `version.json` for every build that goes to Google Play.
-- The icon is generated from `icons/icon-512.png`.
+- The icons and cards are made from the SVGs in `icons/`, see `TOOLS.md`.
 - The workflow needs these repository secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`,
   `KEY_PASSWORD` (the upload keystore, key alias `android`).
 
@@ -138,6 +138,7 @@ If a desktop build fails, the release still gets the Android app and server zip.
 - `api/size.php` (POST): measures images by reading only their headers, so the phone does not download full-size covers
 - `api/hosts.php`: the list of image hosts the server will fetch from
 - `app/native.js`: on-device version of the `api/` files, plus Check for updates; loaded only in the Android and desktop apps
+- `icons/`, `cards/`, `manifest.webmanifest`: icons, link preview and Home Screen details
 - `desktop/`: the desktop app (Tauri / Rust)
 - `.github/workflows/build-apk.yml`: builds the Android app, desktop apps and server zip
 

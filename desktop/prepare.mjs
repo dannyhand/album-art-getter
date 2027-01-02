@@ -11,7 +11,7 @@ const dist = join(here, 'dist');
 
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist);
-for (const f of ['index.html', 'app.js', 'style.css', 'icons', 'app']) {
+for (const f of ['index.html', 'app.js', 'style.css', 'manifest.webmanifest', 'icons', 'app']) {
   cpSync(join(root, f), join(dist, f), { recursive: true });
 }
 cpSync(join(here, 'shim.js'), join(dist, 'desktop.js'));
