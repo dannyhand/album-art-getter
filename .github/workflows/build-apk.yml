@@ -62,6 +62,7 @@ jobs:
             --exclude '.*' --exclude 'android' --exclude 'cap-build' \
             --exclude 'node_modules' --exclude 'sw.js' --exclude 'version.json' \
             --exclude 'README.md' --exclude 'LICENSE' --exclude 'api' --exclude 'desktop' --exclude 'screenshots' \
+            --exclude 'cards' --exclude 'tools' --exclude 'TOOLS.md' \
             "${{ matrix.src }}" cap-build/www/
 
       # Load app/native.js before app.js (app build only; the website never loads it).
@@ -96,7 +97,8 @@ jobs:
           python-version: '3.12'
 
       # Writes every launcher icon Android uses (legacy + adaptive) straight
-      # from icons/icon-512.png, replacing all of Capacitor's default icons.
+      # from icons/icon-512.png, and the one-colour icon for Android 13's themed
+      # icons from icons/icon-mono-512.png, replacing Capacitor's default icons.
       - name: Generate app icons
         working-directory: cap-build/android/app/src/main/res
         run: |
@@ -106,6 +108,7 @@ jobs:
           from PIL import Image
 
           src = Image.open("../../../../../www/icons/icon-512.png").convert("RGBA")
+          mono = Image.open("../../../../../www/icons/icon-mono-512.png").convert("RGBA")
 
           # Adaptive-icon background colour = the icon's top-left pixel
           # (white if that corner is transparent).
@@ -120,19 +123,20 @@ jobs:
               legacy = src.resize((int(48 * s),) * 2, Image.LANCZOS)
               legacy.save(f"{d}/ic_launcher.png")
               legacy.save(f"{d}/ic_launcher_round.png")
-              # Adaptive foreground: 108dp canvas, icon fills the 72dp visible area
+              # Adaptive layers: 108dp canvas, icon fills the 72dp visible area
               canvas = int(108 * s)
               inner = int(72 * s)
-              fg = Image.new("RGBA", (canvas, canvas), (0, 0, 0, 0))
-              icon = src.resize((inner, inner), Image.LANCZOS)
               off = (canvas - inner) // 2
-              fg.paste(icon, (off, off), icon)
-              fg.save(f"{d}/ic_launcher_foreground.png")
+              for picture, name in ((src, "foreground"), (mono, "monochrome")):
+                  layer = Image.new("RGBA", (canvas, canvas), (0, 0, 0, 0))
+                  layer.paste(picture.resize((inner, inner), Image.LANCZOS), (off, off))
+                  layer.save(f"{d}/ic_launcher_{name}.png")
 
           adaptive = """<?xml version="1.0" encoding="utf-8"?>
           <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
               <background android:drawable="@color/ic_launcher_background"/>
               <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+              <monochrome android:drawable="@mipmap/ic_launcher_monochrome"/>
           </adaptive-icon>
           """
           os.makedirs("mipmap-anydpi-v26", exist_ok=True)
@@ -320,7 +324,8 @@ jobs:
       - name: Make server zip
         run: |
           mkdir -p stage/albumart out
-          cp -r index.html app.js style.css icons .htaccess api LICENSE README.md stage/albumart/
+          cp -r index.html app.js style.css manifest.webmanifest icons .htaccess api LICENSE README.md stage/albumart/
+          install -D cards/link-preview.png stage/albumart/cards/link-preview.png
           rm -f stage/albumart/api/config.php
           # Header label shows the version from version.json
           sed -i -E "s#(id=\"appVersion\">)[^<]*#\1v$VERSION#" stage/albumart/index.html

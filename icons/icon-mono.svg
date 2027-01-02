@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>Album Art Getter, one colour</title>
+  <!-- For Android's themed icons (Android 13 and newer), which the phone fills with a colour
+       from the wallpaper. Same layout as icon.svg; only how solid each part is matters. -->
+  <defs>
+    <mask id="cut">
+      <rect width="1024" height="1024" fill="#fff"/>
+      <path d="M388 330V572M270 454L388 572L506 454" fill="none" stroke="#000" stroke-width="58" stroke-linecap="round" stroke-linejoin="round"/>
+    </mask>
+    <mask id="behind">
+      <rect width="1024" height="1024" fill="#fff"/>
+      <rect x="99" y="223" width="578" height="578" rx="60" fill="#000"/>
+      <circle cx="676" cy="512" r="104" fill="none" stroke="#000" stroke-width="28"/>
+    </mask>
+  </defs>
+  <!-- A little smaller than in icon.svg, for room in round icons -->
+  <g transform="translate(70 72) scale(.86)">
+    <circle cx="676" cy="512" r="234" fill-opacity=".6" mask="url(#behind)"/>
+    <rect x="123" y="247" width="530" height="530" rx="42" mask="url(#cut)"/>
+  </g>
+</svg>
